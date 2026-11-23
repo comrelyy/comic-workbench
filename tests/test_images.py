@@ -60,7 +60,7 @@ def test_set_current_backs_up_previous(root):
     assert state["pages"][0]["current"] == v2
     with Image.open(d / "01-page-p1.png") as im:
         assert im.convert("RGB").getpixel((0, 0)) == (0, 0, 255)
-    assert len(list(d.glob("01-page-p1-backup-*.png"))) == 1
+    assert len(list(d.glob("01-page-p1-backup-*.png"))) == 2  # auto-current, v1, v2
 
 
 def test_set_current_unknown_file(root):
