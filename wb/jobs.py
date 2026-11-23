@@ -128,7 +128,10 @@ class Jobs:
             while True:
                 app = websocket.WebSocketApp(
                     url, on_message=lambda _ws, m: isinstance(m, str) and self.on_ws(json.loads(m)))
-                app.run_forever()
+                # websocket-client only consults http_no_proxy when a proxy host is given; without this the
+                # HTTP_PROXY env var is used for 127.0.0.1 and the connection (and all progress) is lost.
+                app.run_forever(http_proxy_host="127.0.0.1", http_proxy_port=1, proxy_type="http",
+                               http_no_proxy=["127.0.0.1", "localhost"])
                 time.sleep(5)
 
         threading.Thread(target=run, daemon=True).start()

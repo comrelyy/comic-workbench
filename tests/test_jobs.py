@@ -187,3 +187,42 @@ def test_page_steps_setting_passed_else_mode_default(env):
     store.save_chapter(st)
     j.enqueue("ch", "page", 1)
     assert [g["steps"] for g in j.comfy.graphs] == [12, None]
+
+
+def test_start_ws_ignores_system_proxy(monkeypatch):
+    import base64
+    import hashlib
+    import socket
+    import struct
+    import threading
+    import time
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def serve():
+        c, _ = srv.accept()
+        req = c.recv(4096).decode()
+        key = next(l.split(": ")[1] for l in req.split("\r\n") if l.lower().startswith("sec-websocket-key"))
+        acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                   f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+        msg = json.dumps({"type": "progress", "data": {"prompt_id": "p", "value": 1, "max": 8}}).encode()
+        c.sendall(b"\x81" + bytes([len(msg)]) + msg)
+        time.sleep(2)
+
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")   # dead proxy: a ws client that honours it never connects
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    fc = FakeComfy([])
+    fc.BASE = f"http://127.0.0.1:{srv.getsockname()[1]}"
+    j = jobs.Jobs(comfy=fc)
+    got = []
+    j.on_ws = got.append
+    j.start_ws()
+    for _ in range(40):
+        if got:
+            break
+        time.sleep(0.1)
+    assert got and got[0]["type"] == "progress"
