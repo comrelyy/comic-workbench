@@ -40,16 +40,23 @@ class Jobs:
             prompt, width, height = page["prompt"], cfg["width"], cfg["height"]
             refs = [d / c["ref_image"] for c in state["characters"]
                     if c["id"] in page["characters"] and c.get("ref_image")]
-            prefix = f"wb_{slug}_{images.page_stem(page)}"
+            stem = images.page_stem(page)
+            prefix = f"wb_{slug}_{stem}"
             if len(refs) > 1:
                 (d / "characters").mkdir(exist_ok=True)
-                ref_path = images.compose_refs(refs, d / "characters" / f"ref-page-{key:02d}.png")
+                stamp, n = f"{datetime.now():%Y%m%d-%H%M%S}", 1
+                dest = d / "characters" / f"ref-page-{key:02d}-{stamp}.png"
+                while dest.exists():
+                    n += 1
+                    dest = d / "characters" / f"ref-page-{key:02d}-{stamp}-{n}.png"
+                ref_path = images.compose_refs(refs, dest)
             elif refs:
                 ref_path = refs[0]
         else:
             char = next(c for c in state["characters"] if c["id"] == key)
             cfg = dict(defaults)
             prompt, width, height = char["sheet_prompt"], CHAR_WIDTH, CHAR_HEIGHT
+            stem = key
             prefix = f"wb_{slug}_{key}"
         steps = page.get("settings", {}).get("steps") if kind == "page" else None
         seed = cfg.get("seed")
@@ -60,7 +67,9 @@ class Jobs:
             llm.unload(settings.active_profile(settings.load_settings()))
         except (llm.LLMError, OSError, ValueError) as e:
             print(f"comic-workbench: model unload failed, rendering anyway: {e}", file=sys.stderr)
-        ref_name = self.comfy.upload_image(ref_path) if ref_path else None
+        ref_name = None
+        if ref_path:
+            ref_name = self.comfy.upload_image(ref_path, f"wb_{slug}_{stem}_{uuid.uuid4().hex[:8]}.png")
         graph = self.comfy.build_graph(prompt, cfg.get("negative", ""), width, height, count,
                                        seed, cfg["mode"], ref_name, prefix, steps=steps)
         with self._lock:

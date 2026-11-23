@@ -27,9 +27,9 @@ class FakeComfy:
                             "ref_name": ref_name, "prefix": prefix, "steps": steps})
         return {"g": len(self.graphs)}
 
-    def upload_image(self, path):
-        self.uploads.append(path)
-        return f"up-{path.name}"
+    def upload_image(self, path, name):
+        self.uploads.append((path, name))
+        return f"up-{name}"
 
     def submit(self, graph, client_id):
         self.log.append("submit")
@@ -83,9 +83,10 @@ def test_enqueue_page_uses_prompt_verbatim_and_refs(env):
     g = j.comfy.graphs[0]
     assert g["prompt"] == "exact 原样 prompt" and g["negative"] == ""
     assert g["seed"] == 7 and g["prefix"] == "wb_ch_01-page-intro"
-    composed = store.comic_root() / "ch" / "characters" / "ref-page-01.png"
-    assert composed.exists() and j.comfy.uploads == [composed]
-    assert g["ref_name"] == "up-ref-page-01.png"
+    (composed, name), = j.comfy.uploads
+    assert composed.parent == store.comic_root() / "ch" / "characters" and composed.exists()
+    assert composed.name.startswith("ref-page-01-")
+    assert g["ref_name"] == f"up-{name}"
     assert job["status"] == "queued" and j.list()[0]["id"] == job["id"]
 
 
@@ -298,3 +299,19 @@ def test_ws_interrupted_is_error(env):
     j.enqueue("ch", "page", 1)
     feed(j, PROGRESS, {"type": "execution_interrupted", "data": {"prompt_id": "pid1"}})
     assert j.list()[0]["status"] == "error"
+
+
+def test_same_page_twice_uploads_distinct_names_and_composites(env):
+    import re
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    j.enqueue("ch", "page", 1)
+    (p1, n1), (p2, n2) = j.comfy.uploads
+    assert n1 != n2 and p1 != p2 and p1.exists() and p2.exists()
+    assert all(re.fullmatch(r"wb_ch_01-page-intro_[0-9a-f]{8}\.png", n) for n in (n1, n2))
+    st = store.load_chapter("ch")
+    st["pages"][0]["characters"] = ["c1"]  # single ref: uploaded from the ref itself, still unique
+    store.save_chapter(st)
+    j.enqueue("ch", "page", 1)
+    (p3, n3), = j.comfy.uploads[2:]
+    assert p3.name == "c1.png" and re.fullmatch(r"wb_ch_01-page-intro_[0-9a-f]{8}\.png", n3)

@@ -85,11 +85,12 @@ def start() -> None:
                      stdout=log, stderr=log)
 
 
-def upload_image(path: Path) -> str:
+def upload_image(path: Path, name: str) -> str:
+    """Upload under the caller's unique name; overwrite=false so another job's input is never replaced."""
     b = uuid.uuid4().hex
-    body = (f'--{b}\r\nContent-Disposition: form-data; name="image"; filename="{path.name}"\r\n'
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
             "Content-Type: application/octet-stream\r\n\r\n").encode() + path.read_bytes() + (
-        f'\r\n--{b}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n--{b}--\r\n').encode()
+        f'\r\n--{b}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\nfalse\r\n--{b}--\r\n').encode()
     req = urllib.request.Request(BASE + "/upload/image", data=body, method="POST",
                                  headers={"Content-Type": f"multipart/form-data; boundary={b}"})
     return json.loads(_open(req, 60))["name"]

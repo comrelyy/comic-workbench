@@ -106,11 +106,11 @@ def test_upload_image(server, tmp_path):
     state["body"] = b'{"name": "r.png"}'
     f = tmp_path / "r.png"
     f.write_bytes(b"\x89PNGdata")
-    assert comfy.upload_image(f) == "r.png"
+    assert comfy.upload_image(f, "wb_x_ab12cd34.png") == "r.png"
     _, path, ctype, body = seen[0]
     assert path == "/upload/image" and ctype.startswith("multipart/form-data; boundary=")
-    assert b'name="image"; filename="r.png"' in body and b"\x89PNGdata" in body
-    assert b'name="overwrite"' in body and b"true" in body
+    assert b'name="image"; filename="wb_x_ab12cd34.png"' in body and b"\x89PNGdata" in body
+    assert b'name="overwrite"\r\n\r\nfalse\r\n' in body
 
 
 def test_outputs_and_download(server, tmp_path):

@@ -234,7 +234,7 @@ def test_render_enqueues(api, monkeypatch):
         BASE = "http://127.0.0.1:1"
         build_graph = staticmethod(lambda *a, **k: {})
         submit = staticmethod(lambda g, cid: "pid")
-        upload_image = staticmethod(lambda p: "n")
+        upload_image = staticmethod(lambda p, n: "n")
 
     server.JOBS.comfy = Fake  # make_server fixture shares this Jobs instance
     r = c.call("POST", "/api/chapters/ch-one/pages/1/render")
