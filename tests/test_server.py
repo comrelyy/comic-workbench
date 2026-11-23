@@ -257,3 +257,22 @@ def test_render_empty_prompt_422(api, monkeypatch, prompt):
     store.save_chapter(st)
     assert c.call("POST", "/api/chapters/ch-one/characters/c1/render").json["error"] == "no_prompt"
     assert c.call("GET", "/api/jobs").json == []
+
+
+def test_put_edited_prompt_rewrites_prompt_md_with_backup(api):
+    c, root = api
+    st = seed_chapter(root)
+    st["pages"][0]["prompt"] = "old prompt"
+    store.save_chapter(st)
+    pdir = root / "ch-one" / "prompts"
+    pdir.mkdir()
+    (pdir / "01-page-a.md").write_text("old prompt", encoding="utf-8")
+    cur = c.call("GET", "/api/chapters/ch-one").json
+    cur["pages"][0]["prompt"] = "  new 手改\n prompt  "
+    assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200
+    assert (pdir / "01-page-a.md").read_text(encoding="utf-8") == "  new 手改\n prompt  "
+    (bak,) = pdir.glob("01-page-a-backup-*.md")
+    assert bak.read_text(encoding="utf-8") == "old prompt"
+    cur["defaults"]["count"] = 2  # prompt unchanged: md untouched, no new backup
+    assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200
+    assert len(list(pdir.glob("01-page-a-backup-*.md"))) == 1

@@ -2,7 +2,7 @@
 import json
 import re
 
-from wb import llm, store
+from wb import images, llm, store
 
 _FENCE = re.compile(r"```json\s*(.*?)```", re.S)
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -92,6 +92,14 @@ def generate_storyboard(slug: str, profile: dict, templates: dict) -> dict:
     return state
 
 
+def write_prompt_md(slug: str, page: dict) -> None:
+    """prompts/NN-page-<name>.md holds the page prompt verbatim; the old file is backed up first."""
+    f = store.comic_root() / slug / "prompts" / f"{images.page_stem(page)}.md"
+    f.parent.mkdir(exist_ok=True)
+    store.backup(f)
+    f.write_bytes(page["prompt"].encode("utf-8"))
+
+
 def generate_page_prompt(slug: str, no: int, profile: dict, templates: dict) -> str:
     state = store.load_chapter(slug)
     page = next(p for p in state["pages"] if p["no"] == no)
@@ -102,10 +110,7 @@ def generate_page_prompt(slug: str, no: int, profile: dict, templates: dict) -> 
     user = f"{panels}\n\n出场角色：\n{chars}\n\n{_style_line(state, page)}"
     out = llm.chat(profile, templates["page_prompt"], user)
     page["prompt"] = out
-    f = store.comic_root() / slug / "prompts" / f"{no:02d}-page-{page['name']}.md"
-    f.parent.mkdir(exist_ok=True)
-    store.backup(f)
-    f.write_text(out, encoding="utf-8")
+    write_prompt_md(slug, page)
     store.save_chapter(state)
     return out
 

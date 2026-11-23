@@ -123,9 +123,26 @@ def put_chapter(h, slug):
         raise ApiError(400, "bad_state", "characters/pages must be lists, defaults an object")
     with store.CHAPTER_LOCK:
         state = store.load_chapter(slug)
+        old = {p.get("no"): p.get("prompt") for p in state["pages"]}
         state.update(characters=chars, pages=pages, defaults=defaults)
         store.save_chapter(state)
+        for p in pages:
+            if _prompt_md_stale(slug, p, old):
+                gen.write_prompt_md(slug, p)
     return 200, {**state, "editable": True}
+
+
+def _prompt_md_stale(slug, p, old) -> bool:
+    """True when a hand edit changed this page's prompt and prompts/*.md no longer matches it."""
+    if not (isinstance(p, dict) and isinstance(p.get("no"), int) and isinstance(p.get("prompt"), str)
+            and isinstance(p.get("name"), str) and store.SLUG_RE.match(p["name"])):
+        return False
+    if p["prompt"] == old.get(p["no"]):
+        return False
+    f = store.comic_root() / slug / "prompts" / f"{images.page_stem(p)}.md"
+    if not f.exists():
+        return p["prompt"] != ""
+    return f.read_bytes() != p["prompt"].encode("utf-8")
 
 
 def storyboard(h, slug):
