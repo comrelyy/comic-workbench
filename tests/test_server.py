@@ -240,3 +240,20 @@ def test_render_enqueues(api, monkeypatch):
     r = c.call("POST", "/api/chapters/ch-one/pages/1/render")
     assert r.status == 200 and r.json["status"] == "queued"
     assert len(c.call("GET", "/api/jobs").json) == 1
+
+
+@pytest.mark.parametrize("prompt", ["", "  \n\t "])
+def test_render_empty_prompt_422(api, monkeypatch, prompt):
+    monkeypatch.setattr(llm, "unload", lambda profile: None)
+    c, root = api
+    st = seed_chapter(root)
+    st["pages"][0]["prompt"] = prompt
+    st["characters"][0]["sheet_prompt"] = prompt
+    store.save_chapter(st)
+    for path in ("/api/chapters/ch-one/pages/1/render", "/api/chapters/ch-one/characters/c1/render"):
+        r = c.call("POST", path)
+        assert r.status == 422 and r.json["error"] == "no_prompt"
+    st["characters"][0].pop("sheet_prompt")
+    store.save_chapter(st)
+    assert c.call("POST", "/api/chapters/ch-one/characters/c1/render").json["error"] == "no_prompt"
+    assert c.call("GET", "/api/jobs").json == []

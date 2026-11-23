@@ -203,9 +203,11 @@ def _render(slug, kind, key):
     with store.CHAPTER_LOCK:
         state = store.load_chapter(slug)
         if kind == "page":
-            _find(state["pages"], "no", key, "no_such_page")
+            prompt = _find(state["pages"], "no", key, "no_such_page").get("prompt")
         else:
-            _find(state["characters"], "id", key, "no_such_character")
+            prompt = _find(state["characters"], "id", key, "no_such_character").get("sheet_prompt")
+        if not isinstance(prompt, str) or not prompt.strip():  # check only; the prompt itself is never trimmed
+            raise ApiError(422, "no_prompt", "write or generate the prompt first")
         try:
             return 200, JOBS.enqueue(slug, kind, key)
         except comfy.ComfyError as e:
