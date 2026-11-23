@@ -94,3 +94,11 @@ def test_pdf_missing_current(root):
     with pytest.raises(ValueError, match=r"pages_without_current: \[2\]"):
         images.build_pdf(state, "ch")
     assert not (root / "ch" / "ch.pdf").exists()
+
+
+def test_pdf_after_add_versions_only(root):
+    state = make_state()
+    images.add_versions(state, 1, [solid(root / "t.png", (5, 6, 7))], seed=1)
+    assert (root / "ch" / "01-page-p1.png").exists()
+    out = images.build_pdf(state, "ch")
+    assert len(re.findall(rb"/Type\s*/Page\b(?!s)", out.read_bytes())) == 1

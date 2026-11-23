@@ -45,14 +45,17 @@ def add_versions(state: dict, no: int, files: list, seed: int) -> None:
               for k in range(1, len(files) + 1)):
         now += timedelta(seconds=1)
     ts = now.strftime("%Y%m%d-%H%M%S")
+    first_new = None
     for k, src in enumerate(files, 1):
         name = f"{page_stem(page)}-v{ts}-{k}.png"
         dest = d / name
         shutil.move(str(src), dest)
         page.setdefault("versions", []).append(
             {"file": name, "seed": seed, "created": now.isoformat(timespec="seconds")})
-        if not page.get("current"):
-            page["current"] = name
+        if first_new is None:
+            first_new = name
+    if first_new and not page.get("current"):
+        set_current(state, state["slug"], no, first_new)
 
 
 def set_current(state: dict, slug: str, no: int, file: str) -> None:
