@@ -21,11 +21,20 @@ def _chat(profile: dict, system: str, user: str) -> str:
 
 
 def parse_storyboard(text: str) -> dict:
-    m = _FENCE.search(text)
-    try:
-        data = json.loads(m.group(1) if m else text)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"storyboard is not valid JSON: {e}") from e
+    # first fenced block that parses, else the whole reply, else the first "{" .. last "}" span
+    # (covers <think>…</think> preambles from reasoning models)
+    candidates = [m.group(1) for m in _FENCE.finditer(text)] + [text]
+    if "{" in text:
+        candidates.append(text[text.index("{"):text.rindex("}") + 1] if "}" in text else "")
+    err = None
+    for c in candidates:
+        try:
+            data = json.loads(c)
+            break
+        except json.JSONDecodeError as e:
+            err = err or e
+    else:
+        raise ValueError(f"storyboard is not valid JSON: {err}") from err
     _validate(data)
     return data
 

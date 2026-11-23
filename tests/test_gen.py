@@ -134,3 +134,12 @@ def test_storyboard_writes_characters_md_with_backup(chapter, monkeypatch):
     assert "林夏" in md and "短发少女" in md and "陈远" in md and "参考图" in md
     (bak,) = cdir.glob("characters-backup-*.md")
     assert bak.read_text(encoding="utf-8") == "旧的"
+
+
+def test_parse_storyboard_think_preamble_falls_back_to_brace_span():
+    body = json.dumps(GOOD, ensure_ascii=False)
+    for text in (f"<think>先想想再说</think>\n{body}\n完毕",
+                 f"```json\n{{broken\n```\n```json\n{body}\n```"):
+        assert gen.parse_storyboard(text) == GOOD
+    with pytest.raises(ValueError):
+        gen.parse_storyboard("<think>nothing</think> no json here")
