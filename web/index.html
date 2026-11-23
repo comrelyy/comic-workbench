@@ -144,6 +144,7 @@ function merge(F, U) {
     p.panels = clone(u.panels); p.settings = clone(u.settings || {});
     if ("prompt" in u) p.prompt = u.prompt;
   }
+  for (const u of U.pages) if (!out.pages.some(p => p.no === u.no)) out.pages.push(clone(u));   // pages added locally, not yet saved
   return out;
 }
 async function fresh() { return api("GET", ch()); }
@@ -305,7 +306,9 @@ function renderChars() {
         if (c.sheet_prompt && !confirm("已有设定图提示词，重新生成会覆盖当前内容。继续？")) return;
         await ensureSaved();
         const r = await api("POST", ch("/characters/" + encodeURIComponent(c.id) + "/prompt"));
-        c.sheet_prompt = r.sheet_prompt; markDirty(); sheet.value = r.sheet_prompt;
+        // ensureSaved() may have replaced S and rebuilt the DOM: re-resolve, do not touch captured objects
+        S.characters.find(x => x.id === c.id).sheet_prompt = r.sheet_prompt;   // already persisted by the server
+        render();
       })),
       h("label", { class: "lbl" }, "设定图提示词"), sheet,
       h("div", { class: "row" }, button("出设定图", async () => {
@@ -333,6 +336,11 @@ function renderPages() {
     b.onclick = () => { selNo = q.no; render(); };
     left.append(b);
   }
+  left.append(h("button", { class: "pg", onclick: () => {
+    const no = Math.max(0, ...S.pages.map(x => x.no)) + 1;
+    S.pages.push({ no, name: "p" + no, characters: [], panels: [], prompt: "", settings: {}, versions: [] });
+    selNo = no; markDirty(); render();
+  } }, "＋ 加一页"));
   const cs = S.characters.filter(c => p.characters.includes(c.id));
   left.append(h("span", { class: "lbl" }, "本页角色"),
     h("div", { class: "thumbs" }, cs.map(c => h("div", { class: "thumb" }, c.ref_image ? h("img", { src: fileUrl(slug, c.ref_image), alt: c.name }) : h("div", { style: "height:112px" }, "无参考图"), c.name))));
@@ -342,11 +350,15 @@ function renderPages() {
   sizeSel.value = sizeIdx < 0 ? "x" : String(sizeIdx);
   sizeSel.onchange = () => { if (sizeSel.value !== "x") { const s = SIZES[+sizeSel.value]; setting(p, "width", s[1]); setting(p, "height", s[2]); } };
   const numSet = (key, min) => { const i = h("input", { type: "number", min: min }); i.value = e[key]; i.oninput = () => { if (i.value !== "") setting(p, key, +i.value); }; return i; };
+  const own = p.settings || {};
+  const stepsIn = h("input", { type: "number", min: 1, placeholder: e.mode === "lora8" ? "默认 8" : "默认 40" });
+  stepsIn.value = own.steps == null ? "" : own.steps;
+  stepsIn.oninput = () => { if (stepsIn.value === "") { delete p.settings.steps; markDirty(); } else setting(p, "steps", +stepsIn.value); };
   const mode = h("select", {}, h("option", { value: "full" }, "full（慢、质量高）"), h("option", { value: "lora8" }, "lora8（8 步快档）"));
   mode.value = e.mode;
   const neg = textField({ negative: e.negative }, "negative", { multi: true, rows: 2, set: v => setting(p, "negative", v) });
   const negNote = h("div", { class: "mute" }, e.mode === "lora8" ? "此档不吃负向提示词" : "");
-  mode.onchange = () => { setting(p, "mode", mode.value); if (mode.value === "lora8") setting(p, "steps", 8); else if (e.steps === 8) setting(p, "steps", 40); render(); };
+  mode.onchange = () => { setting(p, "mode", mode.value); render(); };
   const seedNum = h("input", { type: "number" }); seedNum.value = e.seed == null ? "" : e.seed; seedNum.disabled = e.seed == null;
   seedNum.oninput = () => { if (seedNum.value !== "") setting(p, "seed", +seedNum.value); };
   const seedMode = h("select", {}, h("option", { value: "fixed" }, "固定"), h("option", { value: "random" }, "随机"));
@@ -355,9 +367,9 @@ function renderPages() {
   left.append(h("span", { class: "lbl" }, "本页设置"),
     h("label", { class: "lbl" }, "尺寸"), sizeSel,
     h("label", { class: "lbl" }, "张数"), numSet("count", 1),
-    h("label", { class: "lbl" }, "风格"), textField({ style: e.style }, "style", { placeholder: "如：韩漫彩色", set: v => setting(p, "style", v) }),
+    h("label", { class: "lbl" }, "风格"), textField({ style: own.style }, "style", { placeholder: S.defaults.style ? "默认：" + S.defaults.style : "留空用章节风格", set: v => setting(p, "style", v) }),
     h("label", { class: "lbl" }, "档位"), mode,
-    h("label", { class: "lbl" }, "步数"), numSet("steps", 1),
+    h("label", { class: "lbl" }, "步数（留空用档位默认）"), stepsIn,
     h("label", { class: "lbl" }, "种子"), h("div", { class: "row", style: "margin-top:0" }, seedMode, seedNum),
     h("label", { class: "lbl" }, "负向提示词（默认空）"), neg, negNote);
 
@@ -374,7 +386,8 @@ function renderPages() {
       if (p.prompt && !confirm("本页已有提示词，重写会覆盖（包括你手改的内容）。继续？")) return;
       await ensureSaved();
       const r = await api("POST", ch("/pages/" + p.no + "/prompt"));
-      p.prompt = r.prompt; promptBox.value = r.prompt; det.open = true; markDirty();
+      S.pages.find(x => x.no === p.no).prompt = r.prompt;   // already persisted by the server
+      render();
     }),
     button("出这一页", async () => {
       await ensureSaved();
