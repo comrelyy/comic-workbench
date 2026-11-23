@@ -23,12 +23,13 @@ class Client:
         self.base = f"http://127.0.0.1:{port}"
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call(self, method, path, body=None, raw=None, ctype=None):
-        data, headers = None, {}
+    def call(self, method, path, body=None, raw=None, ctype=None, headers=None):
+        data, hdrs = None, {}
         if body is not None:
-            data, headers = json.dumps(body).encode(), {"Content-Type": "application/json"}
+            data, hdrs = json.dumps(body).encode(), {"Content-Type": "application/json"}
         if raw is not None:
-            data, headers = raw, {"Content-Type": ctype}
+            data, hdrs = raw, {"Content-Type": ctype}
+        headers = {**hdrs, **(headers or {})}
         req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
             with self.opener.open(req, timeout=10) as r:
@@ -293,3 +294,28 @@ def test_put_writes_characters_md(api):
     assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200
     (bak,) = md.parent.glob("characters-backup-*.md")
     assert "高个" in bak.read_text(encoding="utf-8") and "矮个" in md.read_text(encoding="utf-8")
+
+
+def test_bad_host_403(api):
+    c, root = api
+    port = c.base.rsplit(":", 1)[1]
+    for host in ("evil.example", f"evil.example:{port}", "127.0.0.1:1", f"127.0.0.2:{port}"):
+        for path in ("/api/chapters", "/", "/file/x/y"):
+            r = c.call("GET", path, headers={"Host": host})
+            assert r.status == 403 and r.json["error"] == "bad_host", (host, path)
+    assert c.call("GET", "/api/chapters", headers={"Host": f"localhost:{port}"}).status == 200
+    assert c.call("GET", "/api/chapters").status == 200  # 127.0.0.1:<port>
+
+
+def test_json_routes_require_json_content_type_415(api):
+    c, root = api
+    seed_chapter(root)
+    body = json.dumps({"slug": "ch-two", "title": "t", "text": "x"}).encode()
+    for ctype in ("text/plain", "application/x-www-form-urlencoded"):
+        r = c.call("POST", "/api/chapters", raw=body, ctype=ctype)
+        assert r.status == 415 and r.json["error"] == "unsupported_media"
+    assert not (root / "ch-two").exists()
+    r = c.call("PUT", "/api/settings", raw=b'{"profiles":[],"active":"","templates":{}}', ctype="text/plain")
+    assert r.status == 415
+    r = c.call("POST", "/api/chapters", raw=body, ctype="application/json; charset=utf-8")
+    assert r.status == 200

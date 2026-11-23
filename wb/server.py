@@ -335,6 +335,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(self.headers.get("Content-Length") or 0))
 
     def json_body(self):
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+            raise ApiError(415, "unsupported_media", "Content-Type application/json required")
         try:
             return json.loads(self.body() or b"null")
         except ValueError:
@@ -359,6 +361,9 @@ class Handler(BaseHTTPRequestHandler):
     # -- dispatch --
     def _handle(self, method):
         try:
+            port = self.server.server_address[1]
+            if self.headers.get("Host", "") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                raise ApiError(403, "bad_host", "only http://127.0.0.1 or localhost is served")
             path = urlsplit(self.path).path
             if method == "GET" and path == "/":
                 index = WEB_DIR / "index.html"
