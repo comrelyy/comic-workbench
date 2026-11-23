@@ -186,11 +186,8 @@ def test_storyboard_and_prompt_errors(api, monkeypatch):
     def boom(*a, **k):
         raise urllib.error.URLError("refused")
     monkeypatch.setattr(llm, "chat", boom)
-    r = c.call("POST", "/api/chapters/ch-one/pages/1/prompt")
-    assert r.status == 502 and r.json["error"] == "llm_error"
-    monkeypatch.setattr(llm, "chat", lambda *a, **k: "the prompt")
-    r = c.call("POST", "/api/chapters/ch-one/pages/1/prompt")
-    assert r.status == 200 and r.json["prompt"] == "the prompt"
+    r = c.call("POST", "/api/chapters/ch-one/pages/1/prompt")   # assembled from the storyboard, no model call
+    assert r.status == 200 and r.json["prompt"].startswith("9:16 竖版漫画页，共0格")
     assert c.call("POST", "/api/chapters/ch-one/pages/9/prompt").json["error"] == "no_such_page"
     assert c.call("POST", "/api/chapters/ch-one/characters/zz/prompt").json["error"] == "no_such_character"
 
@@ -327,17 +324,16 @@ def test_model_reply_errors_are_llm_error_disk_errors_are_internal(api, monkeypa
     c, root = api
     seed_chapter(root)
     monkeypatch.setattr(llm, "_post", lambda *a, **k: '{"error": "no choices here"}')
-    for path in ("/api/chapters/ch-one/storyboard", "/api/chapters/ch-one/pages/1/prompt"):
+    for path in ("/api/chapters/ch-one/storyboard", "/api/chapters/ch-one/characters/c1/prompt"):
         r = c.call("POST", path)
         assert r.status == 502 and r.json["error"] == "llm_error", path
     monkeypatch.setattr(llm, "_post", lambda *a, **k: "not json at all")
-    assert c.call("POST", "/api/chapters/ch-one/pages/1/prompt").json["error"] == "llm_error"
+    assert c.call("POST", "/api/chapters/ch-one/characters/c1/prompt").json["error"] == "llm_error"
 
     def timeout(*a, **k):
         raise TimeoutError("timed out")
     monkeypatch.setattr(llm, "_post", timeout)
-    assert c.call("POST", "/api/chapters/ch-one/pages/1/prompt").json["error"] == "llm_error"
-    monkeypatch.setattr(llm, "_post", lambda *a, **k: json.dumps({"choices": [{"message": {"content": "ok"}}]}))
+    assert c.call("POST", "/api/chapters/ch-one/characters/c1/prompt").json["error"] == "llm_error"
     (root / "ch-one" / "prompts").write_text("a file where the prompts dir should be")
     r = c.call("POST", "/api/chapters/ch-one/pages/1/prompt")
     assert r.status == 500 and r.json["error"] == "internal"

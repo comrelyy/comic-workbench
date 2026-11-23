@@ -85,7 +85,7 @@ def test_settings_roundtrip(tmp_path, monkeypatch):
     default = settings.load_settings()
     assert default["active"] == "本机 Ollama"
     assert settings.active_profile(default)["base_url"] == "http://127.0.0.1:11434/v1"
-    assert set(default["templates"]) == {"storyboard", "page_prompt", "character_prompt"}
+    assert set(default["templates"]) == {"storyboard", "character_prompt"}
     s = json.loads(json.dumps(default))
     s["profiles"].append({"name": "x", "base_url": "http://h/v1", "model": "q", "api_key": "", "unload": ""})
     s["active"] = "x"

@@ -394,12 +394,12 @@ function renderPages() {
   p.panels.forEach((q, i) => mid.append(h("div", { class: "panel" },
     h("div", {}, h("span", { class: "lbl" }, `格${i + 1} 原文`), textField(q, "source", { multi: true, rows: 4 })),
     h("div", {}, h("span", { class: "lbl" }, `格${i + 1} 描述`), textField(q, "text", { multi: true, rows: 4 })))));
-  const promptBox = textField(p, "prompt", { multi: true, rows: 10, placeholder: "还没有提示词，点“重写本页”让模型写" });
+  const promptBox = textField(p, "prompt", { multi: true, rows: 10, placeholder: "还没有提示词，点“拼出本页提示词”由角色描述和格子描述拼出" });
   const det = h("details", {}, h("summary", {}, "看完整提示词（可编辑）"), promptBox);
   det.open = !!p.prompt;
   mid.append(h("div", { class: "row" },
-    button("重写本页", async () => {
-      if (p.prompt && !confirm("本页已有提示词，重写会覆盖（包括你手改的内容）。继续？")) return;
+    button("拼出本页提示词", async () => {
+      if (p.prompt && !confirm("本页已有提示词，重新拼出会覆盖（包括你手改的内容）。继续？")) return;
       await ensureSaved();
       const r = await api("POST", ch("/pages/" + p.no + "/prompt"));
       S.pages.find(x => x.no === p.no).prompt = r.prompt;   // already persisted by the server
@@ -517,7 +517,7 @@ $("gear").onclick = async () => {
   dlg.append(h("h2", {}, "设置"), h("h2", {}, "模型配置"), profBox,
     h("button", { onclick: () => { s.profiles.push({ name: "新配置", base_url: "", model: "", api_key: "", unload: "" }); drawProfiles(); } }, "添加配置"),
     h("h2", { style: "margin-top:16px" }, "提示词模板"),
-    tpl("storyboard", "分镜模板"), tpl("page_prompt", "页提示词模板"), tpl("character_prompt", "角色设定图模板"),
+    tpl("storyboard", "分镜模板"), tpl("character_prompt", "角色设定图模板"),
     h("div", { class: "row" },
       button("保存设置", async () => {
         if (!s.profiles.some(p => p.name === s.active)) s.active = s.profiles.length ? s.profiles[0].name : s.active;

@@ -6,6 +6,9 @@ from wb import images, llm, store
 
 _FENCE = re.compile(r"```json\s*(.*?)```", re.S)
 _SLUG = re.compile(r"[^a-z0-9]+")
+# storyboard panel fields extracted by the model, in prompt order, with their prompt labels
+PANEL_FIELDS = (("shot", "景别"), ("action", "动作"), ("contact", "接触"),
+                ("expression", "表情"), ("scene", "场景"), ("dialogue", "台词"))
 
 
 def _chat(profile: dict, system: str, user: str) -> str:
@@ -54,10 +57,14 @@ def _validate(data) -> None:
         and _is_list_of(data.get("pages"), lambda p: (
             _str_keys(p, "name")
             and _is_list_of(p.get("characters"), lambda n: isinstance(n, str))
-            and _is_list_of(p.get("panels"), lambda q: _str_keys(q, "text", "source"))))
+            and _is_list_of(p.get("panels"), lambda q: _str_keys(q, "source", *(k for k, _ in PANEL_FIELDS)))))
     )
     if not ok:
         raise ValueError("storyboard does not match schema")
+
+
+def _panel_text(q: dict) -> str:
+    return "\n".join(f"{label}：{q[k]}" for k, label in PANEL_FIELDS if q[k].strip())
 
 
 def _page_slug(name: str, no: int) -> str:
@@ -77,7 +84,8 @@ def _build_state(state: dict, data: dict) -> None:
             raise ValueError(f"page {no} references unknown characters: {unknown}")
         pages.append({"no": no, "name": _page_slug(p["name"], no),
                       "characters": [ids[n] for n in p["characters"]],
-                      "panels": p["panels"], "prompt": "", "settings": {}, "versions": []})
+                      "panels": [{"text": _panel_text(q), "source": q["source"]} for q in p["panels"]],
+                      "prompt": "", "settings": {}, "versions": []})
     state["characters"], state["pages"] = chars, pages
 
 
@@ -90,7 +98,7 @@ def _storyboard_md(state: dict) -> str:
         lines += ["", f"## 第 {p['no']} 页 {p['name']}",
                   "出场：" + "、".join(names[c] for c in p["characters"]), ""]
         for i, q in enumerate(p["panels"], 1):
-            lines += [f"{i}. {q['text']}", f"   > {q['source']}"]
+            lines += [f"{i}. " + q["text"].replace("\n", "\n   "), f"   > {q['source']}"]
     return "\n".join(lines) + "\n"
 
 
@@ -111,9 +119,12 @@ def write_characters_md(state: dict) -> None:
     f.write_text(text, encoding="utf-8")
 
 
+def _style(state: dict, page: dict = None) -> str:
+    return (page or {}).get("settings", {}).get("style") or state["defaults"].get("style", "")
+
+
 def _style_line(state: dict, page: dict = None) -> str:
-    style = (page or {}).get("settings", {}).get("style") or state["defaults"].get("style", "")
-    return f"风格：{style}"
+    return f"风格：{_style(state, page)}"
 
 
 def generate_storyboard(slug: str, profile: dict, templates: dict) -> dict:
@@ -139,19 +150,29 @@ def write_prompt_md(slug: str, page: dict) -> None:
     f.write_bytes(page["prompt"].encode("utf-8"))
 
 
-def generate_page_prompt(slug: str, no: int, profile: dict, templates: dict) -> str:
+def build_page_prompt(state: dict, page: dict) -> str:
+    """The page prompt is assembled from the storyboard as is; no model rewrites it."""
+    by_id = {c["id"]: c for c in state["characters"]}
+    chars = [by_id[c] for c in page["characters"]]
+    lines = [f"9:16 竖版漫画页，共{len(page['panels'])}格，按格号从上到下、从左到右排列。"]
+    if _style(state, page):
+        lines.append(_style_line(state, page))
+    if any(c.get("ref_image") for c in chars):
+        lines.append("人物的脸型和发型以参考图为准。")
+    if chars:
+        lines += ["", "角色："] + [f"{c['name']}：{c['description']}" for c in chars]
+    for i, q in enumerate(page["panels"], 1):
+        lines += ["", f"第{i}格", q["text"]]
+    return "\n".join(lines)
+
+
+def generate_page_prompt(slug: str, no: int) -> str:
     state = store.load_chapter(slug)
     page = next(p for p in state["pages"] if p["no"] == no)
-    by_id = {c["id"]: c for c in state["characters"]}
-    panels = "\n".join(f"第{i}格：{q['text']}\n原文：{q['source']}"
-                       for i, q in enumerate(page["panels"], 1))
-    chars = "\n".join(f"{by_id[c]['name']}：{by_id[c]['description']}" for c in page["characters"])
-    user = f"{panels}\n\n出场角色：\n{chars}\n\n{_style_line(state, page)}"
-    out = _chat(profile, templates["page_prompt"], user)
-    page["prompt"] = out
+    page["prompt"] = build_page_prompt(state, page)
     write_prompt_md(slug, page)
     store.save_chapter(state)
-    return out
+    return page["prompt"]
 
 
 def generate_character_prompt(slug: str, cid: str, profile: dict, templates: dict) -> str:

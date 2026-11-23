@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-from wb.templates import DEFAULT_CHARACTER_PROMPT, DEFAULT_PAGE_PROMPT, DEFAULT_STORYBOARD
+from wb.templates import DEFAULT_CHARACTER_PROMPT, DEFAULT_STORYBOARD
 
 
 def settings_path() -> Path:
@@ -17,7 +17,6 @@ def default_settings() -> dict:
         "active": "本机 Ollama",
         "templates": {
             "storyboard": DEFAULT_STORYBOARD,
-            "page_prompt": DEFAULT_PAGE_PROMPT,
             "character_prompt": DEFAULT_CHARACTER_PROMPT,
         },
     }

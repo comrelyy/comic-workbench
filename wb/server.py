@@ -146,7 +146,10 @@ def storyboard(h, slug):
 def page_prompt(h, slug, no):
     _editable(slug)
     with store.CHAPTER_LOCK:
-        out = _prompt_gen(gen.generate_page_prompt, slug, int(no), "no_such_page")
+        try:
+            out = gen.generate_page_prompt(slug, int(no))
+        except StopIteration:
+            raise ApiError(404, "no_such_page", no)
     return 200, {"prompt": out}
 
 
