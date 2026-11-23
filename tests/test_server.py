@@ -44,6 +44,8 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setenv("WB_SETTINGS", str(tmp_path / "settings.json"))
     (tmp_path / "comic").mkdir()
     monkeypatch.setattr(comfy, "is_up", lambda: True)
+    # dead port: a render that slips past validation must fail here, never reach the user's real ComfyUI
+    monkeypatch.setattr(comfy, "BASE", "http://127.0.0.1:1")
     srv = server.make_server("127.0.0.1", 0, jobs.Jobs())
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
@@ -339,3 +341,19 @@ def test_model_reply_errors_are_llm_error_disk_errors_are_internal(api, monkeypa
     (root / "ch-one" / "prompts").write_text("a file where the prompts dir should be")
     r = c.call("POST", "/api/chapters/ch-one/pages/1/prompt")
     assert r.status == 500 and r.json["error"] == "internal"
+
+
+@pytest.mark.parametrize("where,count", [("page", 0), ("page", -2), ("defaults", 0), ("page", 1.5), ("page", "2")])
+def test_render_bad_count_422(api, monkeypatch, where, count):
+    monkeypatch.setattr(llm, "unload", lambda profile: None)
+    c, root = api
+    st = seed_chapter(root)
+    st["pages"][0]["prompt"] = "p"
+    if where == "page":
+        st["pages"][0]["settings"]["count"] = count
+    else:
+        st["defaults"]["count"] = count
+    store.save_chapter(st)
+    r = c.call("POST", "/api/chapters/ch-one/pages/1/render")
+    assert r.status == 422 and r.json["error"] == "bad_count"
+    assert c.call("GET", "/api/jobs").json == []

@@ -210,7 +210,11 @@ def _render(slug, kind, key):
     with store.CHAPTER_LOCK:
         state = store.load_chapter(slug)
         if kind == "page":
-            prompt = _find(state["pages"], "no", key, "no_such_page").get("prompt")
+            page = _find(state["pages"], "no", key, "no_such_page")
+            prompt = page.get("prompt")
+            count = {**state["defaults"], **(page.get("settings") or {})}.get("count")
+            if type(count) is not int or count < 1:
+                raise ApiError(422, "bad_count", f"张数 must be an integer >= 1, got {count!r}")
         else:
             prompt = _find(state["characters"], "id", key, "no_such_character").get("sheet_prompt")
         if not isinstance(prompt, str) or not prompt.strip():  # check only; the prompt itself is never trimmed
