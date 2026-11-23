@@ -63,6 +63,11 @@ class Jobs:
         if seed is None:
             seed = random.randint(0, 2**32 - 1)
         count = cfg["count"] if kind == "page" else 1
+        negative = cfg.get("negative", "")
+        # provenance stored with every resulting version; prompt text exactly as submitted
+        params = {"prompt": prompt, "negative": negative, "mode": cfg["mode"],
+                  "steps": real_comfy._MODES[cfg["mode"]]["steps"] if steps is None else steps,
+                  "width": width, "height": height, "count": count}
         try:  # best-effort: a dead or misconfigured model must never block rendering
             llm.unload(settings.active_profile(settings.load_settings()))
         except (llm.LLMError, OSError, ValueError) as e:
@@ -70,12 +75,12 @@ class Jobs:
         ref_name = None
         if ref_path:
             ref_name = self.comfy.upload_image(ref_path, f"wb_{slug}_{stem}_{uuid.uuid4().hex[:8]}.png")
-        graph = self.comfy.build_graph(prompt, cfg.get("negative", ""), width, height, count,
+        graph = self.comfy.build_graph(prompt, negative, width, height, count,
                                        seed, cfg["mode"], ref_name, prefix, steps=steps)
         with self._lock:
             pid = self.comfy.submit(graph, self.client_id)
             job = {"id": uuid.uuid4().hex, "slug": slug, "kind": kind, "key": key,
-                   "status": "queued", "step": 0, "max": 0, "error": ""}
+                   "status": "queued", "step": 0, "max": 0, "error": "", "params": params}
             self._jobs.append(job)
             self._by_pid[pid] = (job, seed)
         return dict(job)
@@ -143,7 +148,7 @@ class Jobs:
             with store.CHAPTER_LOCK:
                 state = store.load_chapter(job["slug"])
                 if job["kind"] == "page":
-                    images.add_versions(state, job["key"], files, seed)
+                    images.add_versions(state, job["key"], files, seed, job["params"])
                 else:
                     char = next(c for c in state["characters"] if c["id"] == job["key"])
                     cdir = store.comic_root() / job["slug"] / "characters"
@@ -155,6 +160,9 @@ class Jobs:
                         rel = f"characters/{job['key']}-{stamp}-{n}.png"
                     shutil.move(str(files[0]), cdir.parent / rel)
                     char.setdefault("renders", []).append(rel)
+                    char.setdefault("render_versions", []).append(
+                        {"file": rel, "seed": seed, "created": datetime.now().isoformat(timespec="seconds"),
+                         **job["params"]})
                     if not char.get("ref_image"):
                         char["ref_image"] = rel
                 store.save_chapter(state)

@@ -315,3 +315,27 @@ def test_same_page_twice_uploads_distinct_names_and_composites(env):
     j.enqueue("ch", "page", 1)
     (p3, n3), = j.comfy.uploads[2:]
     assert p3.name == "c1.png" and re.fullmatch(r"wb_ch_01-page-intro_[0-9a-f]{8}\.png", n3)
+
+
+def test_version_and_render_entries_carry_render_params(env):
+    j, _ = env
+    st = store.load_chapter("ch")
+    prompt = "  第一行\n  'exact' 原样  \n"
+    st["pages"][0]["prompt"] = prompt
+    st["pages"][0]["settings"].update(negative=" blur ", mode="lora8", count=2)
+    st["characters"][0]["sheet_prompt"] = "\tsheet 原样 "
+    store.save_chapter(st)
+    job = j.enqueue("ch", "page", 1)
+    assert job["params"]["prompt"] == prompt
+    feed(j, DONE)
+    vs = store.load_chapter("ch")["pages"][0]["versions"]
+    want = {"prompt": prompt, "negative": " blur ", "mode": "lora8", "steps": 8,
+            "width": 832, "height": 1472, "count": 2, "seed": 7}
+    assert len(vs) == 1 and all(v[k] == want[k] for v in vs for k in want)
+    j._by_pid.clear()
+    j.enqueue("ch", "character", "c1")
+    feed(j, DONE)
+    c = store.load_chapter("ch")["characters"][0]
+    (entry,) = c["render_versions"]
+    assert entry["file"] == c["renders"][-1] and entry["prompt"] == "\tsheet 原样 "
+    assert (entry["width"], entry["height"], entry["count"], entry["steps"]) == (1472, 1088, 1, 40)

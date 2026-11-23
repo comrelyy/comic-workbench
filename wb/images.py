@@ -36,7 +36,7 @@ def _page(state: dict, no: int) -> dict:
     raise ValueError(f"no_such_page: {no}")
 
 
-def add_versions(state: dict, no: int, files: list, seed: int) -> None:
+def add_versions(state: dict, no: int, files: list, seed: int, params: dict = None) -> None:
     page = _page(state, no)
     d = store.comic_root() / state["slug"]
     now = datetime.now()
@@ -51,7 +51,7 @@ def add_versions(state: dict, no: int, files: list, seed: int) -> None:
         dest = d / name
         shutil.move(str(src), dest)
         page.setdefault("versions", []).append(
-            {"file": name, "seed": seed, "created": now.isoformat(timespec="seconds")})
+            {"file": name, "seed": seed, "created": now.isoformat(timespec="seconds"), **(params or {})})
         if first_new is None:
             first_new = name
     if first_new and not page.get("current"):
