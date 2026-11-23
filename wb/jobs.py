@@ -1,6 +1,7 @@
 """Render job queue: submits graphs to ComfyUI and applies results from ws progress."""
 import json
 import random
+import shutil
 import tempfile
 import threading
 import time
@@ -72,7 +73,7 @@ class Jobs:
         kind, pid, value, mx = ev
         with self._lock:
             entry = self._by_pid.get(pid)
-            if not entry or entry[0]["status"] in ("done", "error"):
+            if not entry or entry[0]["status"] in ("finishing", "done", "error"):
                 return
             job, seed = entry
             if kind == "progress":
@@ -80,11 +81,16 @@ class Jobs:
             elif kind == "error":
                 job.update(status="error", error="execution_error")
             else:
-                try:
-                    self._finish(job, pid, seed)
-                    job["status"] = "done"
-                except Exception as e:  # noqa: BLE001 - surfaced to the UI via job["error"]
-                    job.update(status="error", error=str(e) or type(e).__name__)
+                job["status"] = "finishing"
+        if kind != "done":
+            return
+        try:
+            self._finish(job, pid, seed)
+            status, err = "done", ""
+        except Exception as e:  # noqa: BLE001 - surfaced to the UI via job["error"]
+            status, err = "error", str(e) or type(e).__name__
+        with self._lock:
+            job.update(status=status, error=err)
 
     def _finish(self, job: dict, pid: str, seed: int) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,8 +106,12 @@ class Jobs:
                 char = next(c for c in state["characters"] if c["id"] == job["key"])
                 cdir = store.comic_root() / job["slug"] / "characters"
                 cdir.mkdir(exist_ok=True)
-                rel = f"characters/{job['key']}-{datetime.now():%Y%m%d-%H%M%S}.png"
-                files[0].replace(cdir.parent / rel)
+                stamp, n = f"{datetime.now():%Y%m%d-%H%M%S}", 1
+                rel = f"characters/{job['key']}-{stamp}.png"
+                while (cdir.parent / rel).exists():
+                    n += 1
+                    rel = f"characters/{job['key']}-{stamp}-{n}.png"
+                shutil.move(str(files[0]), cdir.parent / rel)
                 char.setdefault("renders", []).append(rel)
                 if not char.get("ref_image"):
                     char["ref_image"] = rel

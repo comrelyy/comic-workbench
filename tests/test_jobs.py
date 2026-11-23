@@ -134,3 +134,44 @@ def test_character_render_saved_as_ref_when_none(env):
     c = store.load_chapter("ch")["characters"][0]
     assert len(c["renders"]) == 1 and c["ref_image"] == c["renders"][0]
     assert (store.comic_root() / "ch" / c["ref_image"]).exists()
+
+
+def test_list_not_blocked_while_finishing(env):
+    import threading
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    started, release = threading.Event(), threading.Event()
+    real_download = j.comfy.download
+
+    def slow_download(img, dest):
+        started.set()
+        release.wait(5)
+        real_download(img, dest)
+
+    j.comfy.download = slow_download
+    t = threading.Thread(target=j.on_ws, args=(DONE,))
+    t.start()
+    try:
+        assert started.wait(5)
+        result = []
+        lt = threading.Thread(target=lambda: result.append(j.list()))
+        lt.start()
+        lt.join(1)
+        assert result and result[0][0]["status"] == "finishing"
+        j.on_ws(DONE)  # duplicate done must not finish twice
+    finally:
+        release.set()
+        t.join(5)
+    assert j.list()[0]["status"] == "done"
+    assert len(store.load_chapter("ch")["pages"][0]["versions"]) == 1
+
+
+def test_character_renders_never_overwrite(env):
+    j, _ = env
+    for _i in range(2):
+        j.enqueue("ch", "character", "c1")
+        j.on_ws(DONE)
+        j._by_pid.clear()  # fake submit reuses pid1
+    renders = store.load_chapter("ch")["characters"][0]["renders"]
+    assert len(set(renders)) == 2
+    assert all((store.comic_root() / "ch" / r).exists() for r in renders)
