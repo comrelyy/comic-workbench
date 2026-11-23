@@ -93,3 +93,35 @@ def test_list_library(root):
     assert store.list_library() == [
         {"name": "x", "description": "desc",
          "image": "character-library/x/reference.png"}]
+
+
+def test_write_state_is_atomic(root, monkeypatch):
+    import os
+    st = store.create_chapter("abc", "t", "x")
+    wb = root / "abc" / "workbench.json"
+    before = wb.read_bytes()
+    seen = []
+
+    def boom(src, dst):
+        seen.append((os.fspath(src), os.fspath(dst)))
+        raise OSError("disk full")
+    monkeypatch.setattr(store.os, "replace", boom)
+    with pytest.raises(OSError):
+        store.save_chapter(dict(st, title="new"))
+    assert wb.read_bytes() == before  # a failed write never leaves a truncated workbench.json
+    (src, dst), = seen
+    assert os.path.dirname(src) == str(root / "abc") and dst == str(wb)
+    monkeypatch.undo()
+    monkeypatch.setenv("COMIC_ROOT", str(root))
+    store.save_chapter(dict(st, title="new"))
+    assert store.load_chapter("abc")["title"] == "new"
+    assert sorted(p.name for p in (root / "abc").iterdir() if "backup" not in p.name) == ["source.txt", "workbench.json"]
+
+
+def test_list_chapters_marks_corrupt_instead_of_failing(root):
+    store.create_chapter("good", "好", "x")
+    (root / "bad").mkdir()
+    (root / "bad" / "workbench.json").write_text('{"title": "trunc', encoding="utf-8")
+    assert store.list_chapters() == [
+        {"slug": "bad", "title": "bad", "editable": False, "error": "corrupt"},
+        {"slug": "good", "title": "好", "editable": True}]

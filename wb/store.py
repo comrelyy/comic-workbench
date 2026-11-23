@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -41,8 +42,20 @@ def backup(path: Path):
 
 
 def _write_state(d: Path, state: dict) -> None:
-    (d / "workbench.json").write_text(
-        json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Write to a temp file in the same dir, then os.replace: workbench.json is never left half-written."""
+    data = json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".workbench-", suffix=".tmp")
+    try:
+        target = d / "workbench.json"
+        os.chmod(tmp, target.stat().st_mode & 0o777 if target.exists() else 0o644)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        os.unlink(tmp)  # our own temp file only; workbench.json is untouched
+        raise
 
 
 def create_chapter(slug: str, title: str, text: str) -> dict:
@@ -80,7 +93,12 @@ def list_chapters() -> list:
             continue
         wb = d / "workbench.json"
         if wb.exists():
-            title = json.loads(wb.read_text(encoding="utf-8")).get("title", d.name)
+            try:
+                state = json.loads(wb.read_text(encoding="utf-8"))
+                title = state.get("title", d.name)
+            except (ValueError, AttributeError):  # truncated/invalid JSON must not take the whole list down
+                out.append({"slug": d.name, "title": d.name, "editable": False, "error": "corrupt"})
+                continue
             out.append({"slug": d.name, "title": title, "editable": True})
         else:
             out.append({"slug": d.name, "title": d.name, "editable": False})
