@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>漫画工作台</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#222;--mute:#6b6b6b;--line:#d9d6cf;--accent:#2f6fed;--accent-ink:#fff;--warn:#b3261e;--warn-bg:#fdecea;--info-bg:#fff4d6;--ok:#1b7f3b}
+@media (prefers-color-scheme:dark){:root{--bg:#17181a;--card:#222426;--ink:#e8e6e1;--mute:#9a9a9a;--line:#3a3d40;--accent:#6d9cff;--accent-ink:#0b1020;--warn:#ff8a80;--warn-bg:#3a1f1d;--info-bg:#3a3217;--ok:#6fd08c}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:0 16px 48px;overflow-wrap:anywhere}
+.wrap{max-width:1200px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+nav{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}
+nav button{white-space:nowrap}
+nav button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.sm{padding:2px 8px;font-size:13px}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;max-width:100%}
+textarea{width:100%;resize:vertical;display:block}
+input[type=number]{width:130px}
+.bar{margin-top:10px;padding:8px 12px;border-radius:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar.err{background:var(--warn-bg);color:var(--warn)}
+.bar.info{background:var(--info-bg)}
+.bar .x{margin-left:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:12px}
+h2{font-size:16px;margin:0 0 8px}
+.mute{color:var(--mute);font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.cols{display:grid;grid-template-columns:260px 1fr;gap:12px;margin-top:12px}
+.cols>*{min-width:0}
+.panel{display:grid;grid-template-columns:2fr 3fr;gap:8px;margin-top:8px}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.thumb{width:84px;border:2px solid var(--line);border-radius:6px;background:var(--card);padding:0;overflow:hidden;text-align:center;font-size:12px}
+.thumb img{display:block;width:100%;height:112px;object-fit:cover}
+.thumb.cur{border-color:var(--accent)}
+.pg{display:block;width:100%;text-align:left;margin-top:4px}
+.pg.on{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.lbl{display:block;font-size:13px;color:var(--mute);margin-top:8px}
+.chapters button{display:block;width:100%;text-align:left;margin-top:6px}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:10px;padding:0 6px;margin-left:6px;color:var(--mute)}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;width:min(720px,calc(100vw - 32px));max-height:90vh}
+progress{width:140px;vertical-align:middle}
+@media (min-width:900px){nav{flex:1 1 0}}
+@media (max-width:700px){.cols,.panel{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>漫画工作台</h1>
+  <nav id="nav"></nav>
+  <select id="profile" title="模型"></select>
+  <button id="gear">设置</button>
+</header>
+<div id="comfybar"></div>
+<div id="errs"></div>
+<div id="queue"></div>
+<main id="main"></main>
+</div>
+<dialog id="dlg"></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const STEPS = [["home", "① 章节"], ["chars", "② 角色"], ["pages", "③ 分镜与提示词"], ["renders", "④ 出图"], ["pdf", "⑤ 成册 PDF"]];
+const SIZES = [["竖 832×1472", 832, 1472], ["方 1024×1024", 1024, 1024], ["横 1472×832", 1472, 832]];
+
+let view = "home", slug = null, S = null, legacy = null, dirty = false;
+let selNo = null, chapters = [], jobs = [], prevStatus = {}, dismissed = new Set();
+let comfyUp = null, library = null, pendingRender = false, settingsCache = null;
+
+// ---------- helpers ----------
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) e[k] = v;
+    else if (k === "class") e.className = v;
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const fileUrl = (sl, rel) => "/file/" + encodeURIComponent(sl) + "/" + rel.split("/").map(encodeURIComponent).join("/");
+const clone = o => JSON.parse(JSON.stringify(o));
+
+function showErr(msg) {
+  const box = $("errs");
+  for (const b of box.children) if (b.firstChild.textContent === msg) return;
+  box.append(h("div", { class: "bar err" }, h("span", {}, msg), h("button", { class: "sm x", onclick: ev => ev.target.parentNode.remove() }, "关闭")));
+}
+function errText(e) { return e && e.code ? `出错 ${e.code}：${e.detail || ""}` : `出错：${e && e.message || e}`; }
+function fail(e) { showErr(errText(e)); }
+
+async function api(method, path, body, raw) {
+  let res;
+  try {
+    const opt = { method, headers: {} };
+    if (raw) { opt.body = raw.data; opt.headers["Content-Type"] = raw.type; }
+    else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+    res = await fetch(path, opt);
+  } catch (e) { throw { code: "network", detail: "连不上工作台服务：" + e.message }; }
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* non-json */ }
+  if (!res.ok) throw { code: data && data.error || "http_" + res.status, detail: data && data.detail || res.statusText };
+  return data;
+}
+const ch = (path) => "/api/chapters/" + encodeURIComponent(slug) + (path || "");
+
+// run an async action with a button disabled; errors are shown, never swallowed
+function act(btn, fn) {
+  return async () => {
+    btn.disabled = true;
+    const old = btn.textContent;
+    try { await fn(); } catch (e) { fail(e); } finally { btn.disabled = false; btn.textContent = old; }
+  };
+}
+function button(label, fn, cls) {
+  const b = h("button", { class: cls || "" }, label);
+  b.onclick = act(b, fn);
+  return b;
+}
+function markDirty() { dirty = true; renderNav(); }
+
+// ---------- state merge: fresh server state + the user's unsaved text edits ----------
+function merge(F, U) {
+  const out = clone(F);
+  if (!U || U.slug !== F.slug) return out;
+  out.defaults = clone(U.defaults);
+  for (const c of out.characters) {
+    const u = U.characters.find(x => x.id === c.id);
+    if (!u) continue;
+    c.name = u.name; c.description = u.description;
+    if ("sheet_prompt" in u) c.sheet_prompt = u.sheet_prompt;
+  }
+  for (const p of out.pages) {
+    const u = U.pages.find(x => x.no === p.no);
+    if (!u) continue;
+    p.panels = clone(u.panels); p.settings = clone(u.settings || {});
+    if ("prompt" in u) p.prompt = u.prompt;
+  }
+  return out;
+}
+async function fresh() { return api("GET", ch()); }
+async function refresh() {
+  if (!slug || legacy) return;
+  const F = await fresh();
+  S = merge(F, S);
+  deferRender();
+}
+async function saveFresh(mutator) {
+  const merged = merge(await fresh(), S);
+  if (mutator) mutator(merged);
+  const res = await api("PUT", ch(), { characters: merged.characters, pages: merged.pages, defaults: merged.defaults });
+  S = res; dirty = false;
+  renderNav(); render();
+}
+async function ensureSaved() { if (dirty) await saveFresh(); }
+
+// ---------- chapters ----------
+async function loadChapters() {
+  try { chapters = await api("GET", "/api/chapters"); } catch (e) { fail(e); }
+  if (view === "home" && !slug) render();
+}
+async function openChapter(sl) {
+  if (dirty && !confirm("当前章节有未保存的修改，切换会丢掉。继续？")) return;
+  const d = await api("GET", "/api/chapters/" + encodeURIComponent(sl));
+  slug = sl; dirty = false; selNo = null;
+  if (d.editable) { S = d; legacy = null; selNo = d.pages.length ? d.pages[0].no : null; view = "chars"; }
+  else { S = null; legacy = d; view = "home"; }
+  renderNav(); render();
+}
+
+// ---------- rendering ----------
+function renderNav() {
+  const nav = $("nav"); nav.textContent = "";
+  STEPS.forEach(([k, label], i) => {
+    const b = h("button", { class: view === k ? "on" : "", disabled: i > 0 && !S }, label);
+    b.onclick = () => {
+      if (k === "home") { if (dirty && !confirm("有未保存的修改，离开后这些修改会丢掉。继续？")) return; slug = null; S = null; legacy = null; dirty = false; loadChapters(); }
+      view = k; renderNav(); render();
+    };
+    nav.append(b);
+  });
+  if (S) nav.append(h("button", { class: dirty ? "pri" : "", onclick: ev => act(ev.target, () => saveFresh())() }, dirty ? "保存（有未保存修改）" : "保存"));
+}
+function render() {
+  pendingRender = false;
+  const m = $("main"); m.textContent = "";
+  if (view === "home" || !S) return m.append(...renderHome());
+  if (view === "chars") m.append(...renderChars());
+  else if (view === "pages") m.append(...renderPages());
+  else if (view === "renders") m.append(...renderRenders());
+  else m.append(...renderPdf());
+}
+// do not yank focus out of a text field because a background job finished
+function deferRender() {
+  const a = document.activeElement;
+  if (a && $("main").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) pendingRender = true;
+  else render();
+}
+document.addEventListener("focusout", () => setTimeout(() => { if (pendingRender) { const a = document.activeElement; if (!(a && $("main").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) render(); } }, 50));
+window.addEventListener("beforeunload", ev => { if (dirty) { ev.preventDefault(); ev.returnValue = ""; } });
+
+function textField(obj, key, opts) {
+  opts = opts || {};
+  const e = opts.multi ? h("textarea", { rows: opts.rows || 3 }) : h("input", { type: "text" });
+  e.value = obj[key] == null ? "" : obj[key];
+  if (opts.placeholder) e.placeholder = opts.placeholder;
+  e.oninput = () => { if (opts.set) opts.set(e.value); else { obj[key] = e.value; if (!opts.noDirty) markDirty(); } };
+  return e;
+}
+
+// ----- home -----
+function renderHome() {
+  const out = [];
+  if (legacy) {
+    const l = legacy;
+    out.push(h("div", { class: "card" }, h("h2", {}, l.title, h("span", { class: "tag" }, "只读")),
+      h("div", { class: "mute" }, "旧章节，只能看图和 PDF。"),
+      l.pdfs.map(p => h("div", {}, h("a", { href: fileUrl(l.slug, p), target: "_blank" }, p))),
+      h("div", { class: "thumbs" }, l.images.map(i => h("a", { href: fileUrl(l.slug, i), target: "_blank" },
+        h("img", { src: fileUrl(l.slug, i), loading: "lazy", alt: i, style: "width:120px;height:160px;object-fit:cover;border-radius:6px" }))))));
+  }
+  const list = h("div", { class: "chapters" });
+  for (const c of chapters) {
+    const b = h("button", {}, c.title, c.title !== c.slug ? h("span", { class: "mute" }, "  " + c.slug) : null, c.editable ? null : h("span", { class: "tag" }, "只读"));
+    b.onclick = act(b, () => openChapter(c.slug));
+    list.append(b);
+  }
+  out.push(h("div", { class: "card" }, h("h2", {}, "章节"), chapters.length ? list : h("div", { class: "mute" }, "还没有章节，在下面新建一个。")));
+
+  const slugIn = h("input", { type: "text", placeholder: "slug：小写字母、数字、连字符，如 rainy-day" });
+  const titleIn = h("input", { type: "text", placeholder: "标题" });
+  const text = h("textarea", { rows: 8, placeholder: "把小说正文粘贴在这里" });
+  const file = h("input", { type: "file", accept: ".txt,.md" });
+  file.onchange = () => { const f = file.files[0]; if (f) f.text().then(t => { text.value = t; }, fail); };
+  const create = button("新建章节", async () => {
+    const sl = slugIn.value;
+    const st = await api("POST", "/api/chapters", { slug: sl, title: titleIn.value || sl, text: text.value });
+    await loadChapters();
+    await openChapter(st.slug);
+  }, "pri");
+  out.push(h("div", { class: "card" }, h("h2", {}, "新建章节"),
+    h("label", { class: "lbl" }, "slug"), slugIn, h("label", { class: "lbl" }, "标题"), titleIn,
+    h("label", { class: "lbl" }, "正文（粘贴，或选 .txt / .md 读入）"), text,
+    h("div", { class: "row" }, file, create)));
+  return out;
+}
+
+// ----- characters -----
+async function loadLibrary() { if (!library) library = await api("GET", "/api/library"); return library; }
+function charThumb(c, rel, label) {
+  const cur = c.ref_image === rel;
+  const b = h("button", { class: "thumb" + (cur ? " cur" : ""), title: cur ? "当前参考" : "点选设为参考" },
+    h("img", { src: fileUrl(slug, rel), loading: "lazy", alt: rel }), cur ? "当前参考" : label);
+  b.onclick = act(b, () => saveFresh(m => { m.characters.find(x => x.id === c.id).ref_image = rel; }));
+  return b;
+}
+function renderChars() {
+  const out = [];
+  const style = h("div", {}, h("label", { class: "lbl" }, "章节风格（分镜与提示词用）"), textField(S.defaults, "style", { placeholder: "如：韩漫彩色" }));
+  const sb = button(S.pages.length ? "重新分镜（会替换角色与页）" : "用模型分镜", async () => {
+    if (S.pages.length && !confirm("这一章已有角色和页。重新分镜会整体替换它们（磁盘上有备份）。继续？")) return;
+    if (dirty) await saveFresh();   // persist style etc. so the model sees it
+    S = await api("POST", ch("/storyboard")); dirty = false; selNo = S.pages.length ? S.pages[0].no : null;
+    renderNav(); render();
+  }, "pri");
+  out.push(h("div", { class: "card" }, h("h2", {}, S.title, h("span", { class: "mute" }, "  " + S.slug)), style,
+    h("div", { class: "row" }, sb, h("span", { class: "mute" }, "模型要读完整章，可能要几分钟。"))));
+  if (!S.characters.length) out.push(h("div", { class: "card mute" }, "还没有角色。先点上面的分镜。"));
+  for (const c of S.characters) {
+    const card = h("div", { class: "card" });
+    const imgs = [];
+    const seen = new Set();
+    for (const [rel, lab] of [...(c.uploads || []).map(r => [r, "上传"]), ...(c.renders || []).map(r => [r, "设定图"]), [c.ref_image, "参考"]]) {
+      if (rel && !seen.has(rel)) { seen.add(rel); imgs.push(charThumb(c, rel, lab)); }
+    }
+    const fileIn = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp" });
+    const up = button("上传图", async () => {
+      const f = fileIn.files[0];
+      if (!f) throw { code: "no_file", detail: "先选一张图片" };
+      await ensureSaved();
+      await api("POST", ch("/characters/" + encodeURIComponent(c.id) + "/upload"), undefined, { data: await f.arrayBuffer(), type: f.type });
+      await refresh();
+    });
+    const sel = h("select", {}, h("option", { value: "" }, "从角色库选…"));
+    loadLibrary().then(lib => { for (const l of lib) sel.append(h("option", { value: l.name }, l.name)); }, fail);
+    const pick = button("使用", async () => {
+      if (!sel.value) throw { code: "no_choice", detail: "先在下拉里选一个角色库条目" };
+      await ensureSaved();
+      await api("POST", ch("/characters/" + encodeURIComponent(c.id) + "/library"), { name: sel.value });
+      await refresh();
+    });
+    const sheet = textField(c, "sheet_prompt", { multi: true, rows: 5, placeholder: "设定图提示词（可手改）" });
+    card.append(h("h2", {}, c.name || c.id, h("span", { class: "mute" }, "  " + c.id)),
+      h("label", { class: "lbl" }, "名字"), textField(c, "name"),
+      h("label", { class: "lbl" }, "描述"), textField(c, "description", { multi: true, rows: 4 }),
+      h("div", { class: "row" }, button("生成设定图提示词", async () => {
+        if (c.sheet_prompt && !confirm("已有设定图提示词，重新生成会覆盖当前内容。继续？")) return;
+        await ensureSaved();
+        const r = await api("POST", ch("/characters/" + encodeURIComponent(c.id) + "/prompt"));
+        c.sheet_prompt = r.sheet_prompt; markDirty(); sheet.value = r.sheet_prompt;
+      })),
+      h("label", { class: "lbl" }, "设定图提示词"), sheet,
+      h("div", { class: "row" }, button("出设定图", async () => {
+        await ensureSaved();
+        trackJob(await api("POST", ch("/characters/" + encodeURIComponent(c.id) + "/render")));
+        view = "renders"; renderNav(); render();
+      }, "pri")),
+      h("label", { class: "lbl" }, "参考图（点选一张作当前参考）"),
+      imgs.length ? h("div", { class: "thumbs" }, imgs) : h("div", { class: "mute" }, "还没有图。出设定图、上传，或从角色库选。"),
+      h("div", { class: "row" }, fileIn, up), h("div", { class: "row" }, sel, pick));
+    out.push(card);
+  }
+  return out;
+}
+
+// ----- pages -----
+function eff(p) { return { ...S.defaults, ...(p.settings || {}) }; }
+function setting(p, key, val) { p.settings = p.settings || {}; p.settings[key] = val; markDirty(); }
+function renderPages() {
+  if (!S.pages.length) return [h("div", { class: "card mute" }, "还没有页。先在 ② 角色里做分镜。")];
+  let p = S.pages.find(x => x.no === selNo) || S.pages[0]; selNo = p.no;
+  const left = h("div", { class: "card" }, h("h2", {}, "页"));
+  for (const q of S.pages) {
+    const b = h("button", { class: "pg" + (q.no === selNo ? " on" : "") }, `第${q.no}页 ${q.name} · ${q.panels.length}格`);
+    b.onclick = () => { selNo = q.no; render(); };
+    left.append(b);
+  }
+  const cs = S.characters.filter(c => p.characters.includes(c.id));
+  left.append(h("span", { class: "lbl" }, "本页角色"),
+    h("div", { class: "thumbs" }, cs.map(c => h("div", { class: "thumb" }, c.ref_image ? h("img", { src: fileUrl(slug, c.ref_image), alt: c.name }) : h("div", { style: "height:112px" }, "无参考图"), c.name))));
+  const e = eff(p);
+  const sizeIdx = SIZES.findIndex(s => s[1] === e.width && s[2] === e.height);
+  const sizeSel = h("select", {}, SIZES.map((s, i) => h("option", { value: i }, s[0])), sizeIdx < 0 ? h("option", { value: "x" }, `自定义 ${e.width}×${e.height}`) : null);
+  sizeSel.value = sizeIdx < 0 ? "x" : String(sizeIdx);
+  sizeSel.onchange = () => { if (sizeSel.value !== "x") { const s = SIZES[+sizeSel.value]; setting(p, "width", s[1]); setting(p, "height", s[2]); } };
+  const numSet = (key, min) => { const i = h("input", { type: "number", min: min }); i.value = e[key]; i.oninput = () => { if (i.value !== "") setting(p, key, +i.value); }; return i; };
+  const mode = h("select", {}, h("option", { value: "full" }, "full（慢、质量高）"), h("option", { value: "lora8" }, "lora8（8 步快档）"));
+  mode.value = e.mode;
+  const neg = textField({ negative: e.negative }, "negative", { multi: true, rows: 2, set: v => setting(p, "negative", v) });
+  const negNote = h("div", { class: "mute" }, e.mode === "lora8" ? "此档不吃负向提示词" : "");
+  mode.onchange = () => { setting(p, "mode", mode.value); if (mode.value === "lora8") setting(p, "steps", 8); else if (e.steps === 8) setting(p, "steps", 40); render(); };
+  const seedNum = h("input", { type: "number" }); seedNum.value = e.seed == null ? "" : e.seed; seedNum.disabled = e.seed == null;
+  seedNum.oninput = () => { if (seedNum.value !== "") setting(p, "seed", +seedNum.value); };
+  const seedMode = h("select", {}, h("option", { value: "fixed" }, "固定"), h("option", { value: "random" }, "随机"));
+  seedMode.value = e.seed == null ? "random" : "fixed";
+  seedMode.onchange = () => { setting(p, "seed", seedMode.value === "random" ? null : (+seedNum.value || 20261121)); render(); };
+  left.append(h("span", { class: "lbl" }, "本页设置"),
+    h("label", { class: "lbl" }, "尺寸"), sizeSel,
+    h("label", { class: "lbl" }, "张数"), numSet("count", 1),
+    h("label", { class: "lbl" }, "风格"), textField({ style: e.style }, "style", { placeholder: "如：韩漫彩色", set: v => setting(p, "style", v) }),
+    h("label", { class: "lbl" }, "档位"), mode,
+    h("label", { class: "lbl" }, "步数"), numSet("steps", 1),
+    h("label", { class: "lbl" }, "种子"), h("div", { class: "row", style: "margin-top:0" }, seedMode, seedNum),
+    h("label", { class: "lbl" }, "负向提示词（默认空）"), neg, negNote);
+
+  const mid = h("div", { class: "card" }, h("h2", {}, `第${p.no}页 ${p.name}`),
+    h("div", { class: "mute" }, "左：原文依据　右：格子描述（都可直接改）"));
+  p.panels.forEach((q, i) => mid.append(h("div", { class: "panel" },
+    h("div", {}, h("span", { class: "lbl" }, `格${i + 1} 原文`), textField(q, "source", { multi: true, rows: 4 })),
+    h("div", {}, h("span", { class: "lbl" }, `格${i + 1} 描述`), textField(q, "text", { multi: true, rows: 4 })))));
+  const promptBox = textField(p, "prompt", { multi: true, rows: 10, placeholder: "还没有提示词，点“重写本页”让模型写" });
+  const det = h("details", {}, h("summary", {}, "看完整提示词（可编辑）"), promptBox);
+  det.open = !!p.prompt;
+  mid.append(h("div", { class: "row" },
+    button("重写本页", async () => {
+      if (p.prompt && !confirm("本页已有提示词，重写会覆盖（包括你手改的内容）。继续？")) return;
+      await ensureSaved();
+      const r = await api("POST", ch("/pages/" + p.no + "/prompt"));
+      p.prompt = r.prompt; promptBox.value = r.prompt; det.open = true; markDirty();
+    }),
+    button("出这一页", async () => {
+      await ensureSaved();
+      trackJob(await api("POST", ch("/pages/" + p.no + "/render")));
+      view = "renders"; renderNav(); render();
+    }, "pri")), det);
+  return [h("div", { class: "cols" }, left, mid)];
+}
+
+// ----- renders -----
+function renderRenders() {
+  const out = [];
+  if (!S.pages.length) return [h("div", { class: "card mute" }, "还没有页。")];
+  for (const p of S.pages) {
+    const vs = p.versions || [];
+    const thumbs = vs.map(v => {
+      const cur = p.current === v.file;
+      const b = h("button", { class: "thumb" + (cur ? " cur" : ""), title: (cur ? "当前版 " : "点选设为当前 ") + (v.created || "") },
+        h("img", { src: fileUrl(slug, v.file), loading: "lazy", alt: v.file }), cur ? "当前版" : (v.created || "").slice(5, 16).replace("T", " "));
+      b.onclick = act(b, async () => {
+        await api("POST", ch("/pages/" + p.no + "/current"), { file: v.file });
+        await refresh();
+      });
+      return b;
+    });
+    out.push(h("div", { class: "card" }, h("h2", {}, `第${p.no}页 ${p.name}`),
+      thumbs.length ? h("div", { class: "thumbs" }, thumbs) : h("div", { class: "mute" }, "还没有出图。去 ③ 点“出这一页”。")));
+  }
+  return out;
+}
+
+// ----- pdf -----
+function renderPdf() {
+  const res = h("div", { class: "row" });
+  const b = button("合成 PDF", async () => {
+    await ensureSaved();
+    const r = await api("POST", ch("/pdf"));
+    res.textContent = "";
+    res.append(h("a", { href: fileUrl(slug, r.file), target: "_blank" }, "打开 " + r.file));
+  }, "pri");
+  return [h("div", { class: "card" }, h("h2", {}, "成册 PDF"),
+    h("div", { class: "mute" }, "每一页都要先选好“当前版”才能合成。"), h("div", { class: "row" }, b), res)];
+}
+
+// ---------- jobs ----------
+function trackJob(j) { prevStatus[j.id] = j.status; jobs = jobs.filter(x => x.id !== j.id).concat(j); renderQueue(); }
+function renderQueue() {
+  const q = $("queue"); q.textContent = "";
+  const mine = jobs.filter(j => j.slug === slug && (j.status !== "done") && !dismissed.has(j.id));
+  for (const j of mine) {
+    let name = j.kind === "page" ? `第${j.key}页` : "角色 " + ((S && S.characters.find(c => c.id === j.key) || {}).name || j.key);
+    const label = { queued: "排队中", running: "生成中", finishing: "收尾中" }[j.status];
+    if (j.status === "error") q.append(h("div", { class: "bar err" }, h("span", {}, `${name} 出图失败：${j.error || "未知错误"}`), h("button", { class: "sm x", onclick: () => { dismissed.add(j.id); renderQueue(); } }, "关闭")));
+    else q.append(h("div", { class: "bar info" }, h("span", {}, `${name} ${label}`), j.max ? [h("progress", { max: j.max, value: j.step }), h("span", {}, `${j.step}/${j.max} 步`)] : null));
+  }
+}
+async function pollJobs() {
+  try {
+    jobs = await api("GET", "/api/jobs");
+    let needRefresh = false;
+    for (const j of jobs) {
+      if (j.status === "done" && j.id in prevStatus && prevStatus[j.id] !== "done" && j.slug === slug) needRefresh = true;
+      prevStatus[j.id] = j.status;
+    }
+    renderQueue();
+    if (needRefresh) await refresh();
+  } catch (e) { fail(e); }
+}
+async function pollComfy() {
+  try { comfyUp = (await api("GET", "/api/comfy/status")).up; } catch (e) { comfyUp = null; fail(e); }
+  const bar = $("comfybar"); bar.textContent = "";
+  if (comfyUp === false) {
+    const b = button("启动 ComfyUI", async () => { await api("POST", "/api/comfy/start"); setTimeout(pollComfy, 3000); });
+    bar.append(h("div", { class: "bar info" }, h("span", {}, "ComfyUI 没开，出图前要先启动。"), b));
+  }
+}
+
+// ---------- settings & profile ----------
+async function loadSettings() {
+  settingsCache = await api("GET", "/api/settings");
+  const sel = $("profile"); sel.textContent = "";
+  for (const p of settingsCache.profiles) sel.append(h("option", { value: p.name }, "模型：" + p.name));
+  sel.value = settingsCache.active;
+}
+$("profile").onchange = async () => {
+  try { const s = await api("GET", "/api/settings"); s.active = $("profile").value; await api("PUT", "/api/settings", s); } catch (e) { fail(e); }
+  loadSettings().catch(fail);
+};
+$("gear").onclick = async () => {
+  let s;
+  try { s = await api("GET", "/api/settings"); } catch (e) { return fail(e); }
+  const dlg = $("dlg"); dlg.textContent = "";
+  const profBox = h("div", {});
+  const drawProfiles = () => {
+    profBox.textContent = "";
+    s.profiles.forEach((p, i) => {
+      const f = (key, label) => h("label", { class: "lbl" }, label, textField(p, key, { noDirty: true }));
+      const row = h("div", { class: "card" },
+        f("name", "名称"), f("base_url", "接口地址 base_url"), f("model", "模型名 model"),
+        h("label", { class: "lbl" }, "api_key", (() => { const x = textField(p, "api_key", { noDirty: true }); x.type = "password"; return x; })()),
+        f("unload", "出图前卸载（ollama 或留空）"),
+        h("div", { class: "row" }, h("button", { class: "sm", onclick: () => { s.profiles.splice(i, 1); drawProfiles(); } }, "删除此配置")));
+      profBox.append(row);
+    });
+  };
+  drawProfiles();
+  const tpl = (key, label) => [h("label", { class: "lbl" }, label), textField(s.templates, key, { multi: true, rows: 8, noDirty: true })];
+  const msg = h("div", { class: "mute" });
+  dlg.append(h("h2", {}, "设置"), h("h2", {}, "模型配置"), profBox,
+    h("button", { onclick: () => { s.profiles.push({ name: "新配置", base_url: "", model: "", api_key: "", unload: "" }); drawProfiles(); } }, "添加配置"),
+    h("h2", { style: "margin-top:16px" }, "提示词模板"),
+    tpl("storyboard", "分镜模板"), tpl("page_prompt", "页提示词模板"), tpl("character_prompt", "角色设定图模板"),
+    h("div", { class: "row" },
+      button("保存设置", async () => {
+        if (!s.profiles.some(p => p.name === s.active)) s.active = s.profiles.length ? s.profiles[0].name : s.active;
+        await api("PUT", "/api/settings", s); await loadSettings(); dlg.close();
+      }, "pri"),
+      h("button", { onclick: () => dlg.close() }, "取消")), msg);
+  dlg.showModal();
+};
+
+// ---------- boot ----------
+(async function () {
+  await Promise.all([loadChapters(), loadSettings().catch(fail), pollComfy()]);
+  renderNav(); render();
+  setInterval(pollJobs, 2000);
+  setInterval(pollComfy, 5000);
+})();
+</script>
+</body>
+</html>
