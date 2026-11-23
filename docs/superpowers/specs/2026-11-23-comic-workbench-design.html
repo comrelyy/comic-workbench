@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>漫画工作台设计</title>
+<style>
+:root{--bg:#faf8f4;--fg:#222;--muted:#666;--card:#fff;--line:#e2ddd3;--accent:#9b3b3b;--tag:#f1e7d8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17161a;--fg:#e6e3de;--muted:#9a968f;--card:#211f25;--line:#3a363f;--accent:#e08a8a;--tag:#2e2a33}}
+:root[data-theme="dark"]{--bg:#17161a;--fg:#e6e3de;--muted:#9a968f;--card:#211f25;--line:#3a363f;--accent:#e08a8a;--tag:#2e2a33}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 -apple-system,"PingFang SC","Hiragino Sans GB",sans-serif}
+main{max-width:920px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+h3{font-size:15px;margin:18px 0 6px}
+.sub{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
+.tag{display:inline-block;background:var(--tag);border-radius:4px;padding:0 6px;font-size:12px;margin-right:4px}
+.who-user{color:var(--accent);font-weight:600}
+code{background:var(--tag);padding:0 4px;border-radius:3px;font-size:13px;overflow-wrap:anywhere}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:560px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--tag)}
+ol,ul{padding-left:22px}
+#themeBtn{position:fixed;top:10px;right:10px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+</style>
+</head>
+<body>
+<button id="themeBtn" type="button">切换主题</button>
+<main>
+<h1>漫画工作台 · 设计</h1>
+<p class="sub">comic-workbench ｜ 2026-11-23 ｜ 代码与文档：<code>/Users/cairuir/cairr/python_workspace/comic-workbench</code></p>
+<p>标注：<span class="who-user">【用户定】</span>＝用户在对话里明确说的；<span class="tag">我的决定</span>＝我按默认定的，用户可推翻；<span class="tag">猜测</span>＝用户未确认。</p>
+
+<h2 id="why">1. 为什么做</h2>
+<div class="card">
+<p>用户之前用 Claude 对话 + baoyu-comic 技能，把小说《艳遇传说》两节（高烧夜、五百块）做成了韩漫页，图由本机 ComfyUI 生成。两个痛点：</p>
+<ol>
+<li><span class="who-user">【用户定】</span>ComfyUI 的节点"完全看不明白"，用户不想碰节点图。</li>
+<li><span class="who-user">【用户定】</span>Claude 从小说改写的提示词"太保守，与小说的描写出入较大"（例：女生衣着不符原文、背起后的细节不够）。旧 storyboard 里还写着 <code>adaptation_note: 原文身体部位描写不入画</code>。</li>
+</ol>
+<p>因此要一个本机工作台：小说章节进去，漫画页出来；提示词由<b>用户自己配置的模型</b>来写，由用户掌控，不再经过 Claude。</p>
+</div>
+
+<h2 id="goals">2. 目标 / 非目标 / 反目标</h2>
+<div class="card">
+<h3>目标</h3>
+<ul>
+<li>导入一章小说 → 模型拆出分镜（几页、每页 6 格、每格画什么）→ 角色设定 → 每页提示词 → ComfyUI 出图 → 合成 PDF，全程在一个网页里完成。</li>
+<li>每一格旁边显示它依据的原文段落，方便一眼发现对不上的地方。</li>
+<li>每一步的内容（分镜、角色描述、提示词）都能直接改；哪页不满意就只重做那页。</li>
+<li>每页能调尺寸、张数、风格、步数、种子。</li>
+<li>能看到出图的排队情况和进度（第几步、大概还要多久）。</li>
+</ul>
+<h3>非目标（第一版不做）</h3>
+<ul><li>视频、配音；多人协作；手机端操作；在工作台里编辑 ComfyUI 节点图。</li></ul>
+<h3>反目标（就算功能都在，出现这些也算失败）</h3>
+<ul>
+<li>工作台自己偷偷改写、软化模型返回的提示词。模型返回什么就原样交给 ComfyUI，只有用户手动改。</li>
+<li>还得打开 ComfyUI 界面才能完成一章。</li>
+<li>重画时把旧图、旧提示词覆盖掉。</li>
+</ul>
+</div>
+
+<h2 id="decided">3. 用户已定</h2>
+<div class="card">
+<ul>
+<li><span class="who-user">【用户定】</span>写分镜和提示词的模型可以配置 API：本机能跑就用本机，跑不动就用云端，靠配置切换。</li>
+<li><span class="who-user">【用户定】</span>倾向用本机限制少的开源模型。</li>
+<li><span class="who-user">【用户定】</span>第一版用"高烧夜"那一章来试。</li>
+<li><span class="who-user">【用户定】</span>工作台的界面按草图 <code>workbench.html</code> 摆：顶部五步，左栏是页列表、角色参考图和本页设置，中间是原文对照和格子，下面是当前版、旧版和进度。用户回复"好"，没有提出修改。</li>
+<li><span class="who-user">【用户定】</span>代码放在 <code>/Users/cairuir/cairr/python_workspace/comic-workbench</code>，作为独立 git 仓库；这个项目的设计文档也放在代码目录里。</li>
+</ul>
+</div>
+
+<h2 id="flow">4. 流程（五步）</h2>
+<div class="tablewrap"><table>
+<tr><th>步</th><th>做什么</th><th>产物（落在章节目录）</th></tr>
+<tr><td>① 章节</td><td>粘贴或上传章节文本，填章节名，生成 slug。</td><td><code>source.txt</code></td></tr>
+<tr><td>② 角色</td><td>模型从原文提出人物（外貌、年龄、本章衣着）→ 用户改 → 出角色设定图，可再出多角度图 → 用户选定一张作为参考图。也可以直接从角色库选现成的；<span class="who-user">【用户定】</span>或上传自己的图（照片或立绘）作为该角色的参考图，用来定长相，替换掉出的设定图。</td><td><code>characters/characters.md</code>、<code>characters/*.png</code></td></tr>
+<tr><td>③ 分镜与提示词</td><td>模型按原文拆页拆格，每格记下它依据的原文片段 → 再给每页写完整的英文出图提示词 → 用户逐格、逐页修改。</td><td><code>storyboard.md</code>、<code>prompts/NN-page-xxx.md</code></td></tr>
+<tr><td>④ 出图</td><td>按页提交 ComfyUI，附上角色参考图，顺序排队；显示步数进度；重画时旧版本自动备份。</td><td><code>NN-page-xxx.png</code>、<code>*-backup-YYYYMMDD-HHMMSS.*</code></td></tr>
+<tr><td>⑤ 成册</td><td>按页序把当前版合成 PDF；旧 PDF 自动备份。</td><td><code>&lt;slug&gt;.pdf</code></td></tr>
+</table></div>
+
+<h2 id="how">5. 怎么做</h2>
+<div class="card">
+<h3>形态</h3>
+<p><span class="tag">我的决定</span>在本机启动一个 Python 服务，监听 127.0.0.1，用浏览器打开。后端负责调模型接口、调 ComfyUI、读写文件。项目自建 <code>.venv</code>，用本机 Python 3.12，不动 <code>python_workspace</code> 里共用的 3.9 环境。服务端只用标准库 <code>http.server</code>，第三方依赖只有 Pillow（拼图、合成 PDF）、websocket-client（读出图进度）和 pytest。</p>
+
+<h3>模型接口</h3>
+<p><span class="tag">我的决定</span>按 OpenAI 兼容的 <code>/v1/chat/completions</code> 来调，配置三项：<code>base_url</code>、<code>model</code>、<code>api_key</code>（可以为空）。Ollama、llama.cpp server、LM Studio 和大部分云端服务都能用这个接口。可以存多套配置，在右上角切换。</p>
+<p><span class="tag">我的决定</span>拆分镜、写提示词时给模型的系统提示词都做成工作台里可编辑的模板，存在项目文件里。默认模板只要求"忠实原文的衣着、动作与细节"，不预设尺度；尺度由用户在模板里自己写。</p>
+<p><span class="who-user">【用户定】</span>负向提示词默认留空，工作台不带任何默认值；用户想写可以在本页设置里自己填。8 步档不吃负向提示词，在界面上注明。</p>
+<p><span class="who-user">【用户定】</span>"风格"只作为参数交给模型，由模型写进提示词。工作台不自己往提示词里拼风格词。</p>
+<p><span class="who-user">【用户定】</span>这次只把模型接口做好，不负责挑、装、对比本机模型，模型由用户自己准备。开发时用任意一个可用的兼容接口验证调用流程。</p>
+
+<h3>本机内存</h3>
+<p><span class="tag">猜测</span>这台机器是 M1 Pro 32GB，ComfyUI 出图时已经占用约 13GB swap，所以本机文字模型和出图不同时跑：③ 做完后先通知文字模型卸载（Ollama 用 <code>keep_alive:0</code>），再进入 ④。如果用的是云端模型，就不需要这一步。</p>
+
+<h3>ComfyUI</h3>
+<ul>
+<li>地址 <code>http://127.0.0.1:8188</code>，请求时绕过系统代理。ComfyUI 没开时，页面上要提示，并提供一个"启动 ComfyUI"按钮（<code>~/ComfyUI-venv</code> + <code>~/ComfyUI/main.py</code>）。</li>
+<li>节点图沿用之前那两组漫画用过的那张（参数可以从 <code>~/ComfyUI/output/comic_*</code> PNG 里嵌的 prompt 读出来）：UnetLoaderGGUF(Q8_0) → QwenImage21Cache → KSampler；CLIPLoader <code>qwen3vl_8b_int8_convrot</code>；TextEncodeQwenImage21 带上 <code>images.image_1</code>（LoadImage 角色参考图）和 <code>vae</code>。<span class="tag">我的决定</span>默认参数沿用两组漫画最后一版实际用的 832×1472、40 步、cfg 5、<code>er_sde</code>，种子可固定也可随机。</li>
+<li><span class="tag">我的决定</span>同一页有多个角色时，沿用旧做法：所有出场角色合成一张设定图，作为唯一的 <code>image_1</code> 输入。节点图不改。</li>
+<li><span class="tag">我的决定</span>张数大于 1 时，几张都标为候选，用户点哪张哪张就是当前版，其余留作旧版。PDF 只用当前版。</li>
+<li>本页设置里可以换成 8 步 LoRA 档（cfg 1、euler、约 5 分钟一张），但 8 步档不吃负向提示词。</li>
+<li>参考图通过 <code>/upload/image</code> 传进 ComfyUI 的 input；进度用 ComfyUI 的 websocket 拿（第几步 / 共几步）；出图完成后从 <code>/history</code> 和 <code>/view</code> 把图取回来，复制到章节目录。</li>
+<li>只能顺序排队，不并行。这是本机算力的限制，用户之前问过能不能并行。</li>
+</ul>
+
+<h3>数据与目录</h3>
+<p><span class="tag">我的决定</span>章节数据沿用现有结构 <code>~/Documents/comic/&lt;slug&gt;/</code>（见第 4 节的产物列），这样旧的两组漫画和角色库 <code>~/Documents/comic/character-library/</code> 都能直接打开。工作台额外的元数据（每格对应的原文段落、每页设置、版本列表）放在章节目录下的 <code>workbench.json</code> 里。</p>
+<p><span class="tag">我的决定</span>之前的两组旧漫画只支持浏览图片和 PDF，不把旧的 md 解析回可编辑状态。</p>
+<p><span class="who-user">【用户定】</span>"高烧夜"不在旧目录里覆盖，新建一个目录 <code>fever-night-piggyback-wb</code>（目录名是我的决定），和旧版并排对照。</p>
+<p>备份命名沿用现有做法：<code>&lt;原名&gt;-backup-YYYYMMDD-HHMMSS.&lt;扩展名&gt;</code>。</p>
+
+<h3>合成 PDF</h3>
+<p><span class="tag">我的决定</span>用 Python 自己合成（Pillow）。不依赖 baoyu-comic 里的 <code>merge-to-pdf.ts</code>，这样就不需要另装 bun/node。</p>
+</div>
+
+<h2 id="success">6. 怎样算成</h2>
+<div class="card">
+<p><span class="who-user">【用户定】</span>（2026-11-23 确认）：用工作台把"高烧夜"两页重做一遍。重做后，女生的衣着和背起之后的细节都和原文对得上，这一点由用户本人判断；而且从导入章节到拿到 PDF，全程不用打开 ComfyUI 界面。</p>
+<p>说明：旧版第 1 页"背你走吧"现在的版本是用 codex-image-gen 出的，不是 ComfyUI，和它对比时要注意。</p>
+</div>
+
+<h2 id="limits">7. 约束与已知风险</h2>
+<div class="card">
+<ul>
+<li>开发和测试时，Claude 只用普通文本（非色情内容）来验证流程；成人内容的提示词由用户的模型和用户自己写。</li>
+<li>Qwen-Image 自身也可能把画面画得比提示词收敛，这个工作台改变不了。</li>
+<li>节点图是写死在代码里的。用户在 ComfyUI 界面改了工作流（换模型、换 LoRA）后，需要同步修改工作台里的节点图定义。参数名可以用 <code>/object_info/&lt;节点&gt;</code> 查。</li>
+<li>出一页约 45 分钟（40 步，按约 73 秒一步估算）或 5 分钟（8 步档），一章往往要几个小时。</li>
+</ul>
+</div>
+
+<h2 id="builder">8. 留给实现者</h2>
+<div class="card">
+<ul>
+<li>Web 框架、前端写法、模块怎么划分。</li>
+<li>模型输出的结构化格式（JSON 结构），以及解析失败后怎么重试。</li>
+<li>页面的视觉细节，前提是不偏离草图的布局。</li>
+</ul>
+</div>
+</main>
+<script>
+(function(){
+  var b=document.getElementById('themeBtn'),r=document.documentElement,k='comic-wb-theme';
+  try{var s=localStorage.getItem(k);if(s)r.setAttribute('data-theme',s);}catch(e){}
+  b.onclick=function(){
+    var cur=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+    var n=cur==='dark'?'light':'dark';r.setAttribute('data-theme',n);
+    try{localStorage.setItem(k,n);}catch(e){}
+  };
+})();
+</script>
+</body>
+</html>
