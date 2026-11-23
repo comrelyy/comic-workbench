@@ -339,8 +339,16 @@ function renderChars() {
 // ----- pages -----
 function eff(p) { return { ...S.defaults, ...(p.settings || {}) }; }
 function setting(p, key, val) { p.settings = p.settings || {}; p.settings[key] = val; markDirty(); }
+function addPageButton() {
+  return h("button", { class: "pg", onclick: () => {
+    const no = Math.max(0, ...S.pages.map(x => x.no)) + 1;
+    S.pages.push({ no, name: "p" + no, characters: [], panels: [], prompt: "", settings: {}, versions: [] });
+    selNo = no; markDirty(); render();
+  } }, "＋ 加一页");
+}
 function renderPages() {
-  if (!S.pages.length) return [h("div", { class: "card mute" }, "还没有页。先在 ② 角色里做分镜。")];
+  if (!S.pages.length) return [h("div", { class: "card" },
+    h("div", { class: "mute" }, "还没有页。可以在 ② 角色里做分镜，或者直接加一页，自己写提示词。"), addPageButton())];
   let p = S.pages.find(x => x.no === selNo) || S.pages[0]; selNo = p.no;
   const left = h("div", { class: "card" }, h("h2", {}, "页"));
   for (const q of S.pages) {
@@ -348,11 +356,7 @@ function renderPages() {
     b.onclick = () => { selNo = q.no; render(); };
     left.append(b);
   }
-  left.append(h("button", { class: "pg", onclick: () => {
-    const no = Math.max(0, ...S.pages.map(x => x.no)) + 1;
-    S.pages.push({ no, name: "p" + no, characters: [], panels: [], prompt: "", settings: {}, versions: [] });
-    selNo = no; markDirty(); render();
-  } }, "＋ 加一页"));
+  left.append(addPageButton());
   const cs = S.characters.filter(c => p.characters.includes(c.id));
   left.append(h("span", { class: "lbl" }, "本页角色"),
     h("div", { class: "thumbs" }, cs.map(c => h("div", { class: "thumb" }, c.ref_image ? h("img", { src: fileUrl(slug, c.ref_image), alt: c.name }) : h("div", { style: "height:112px" }, "无参考图"), c.name))));
