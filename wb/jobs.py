@@ -50,6 +50,7 @@ class Jobs:
             cfg = dict(defaults)
             prompt, width, height = char["sheet_prompt"], CHAR_WIDTH, CHAR_HEIGHT
             prefix = f"wb_{slug}_{key}"
+        steps = page.get("settings", {}).get("steps") if kind == "page" else None
         seed = cfg.get("seed")
         if seed is None:
             seed = random.randint(0, 2**32 - 1)
@@ -57,7 +58,7 @@ class Jobs:
         llm.unload(settings.active_profile(settings.load_settings()))
         ref_name = self.comfy.upload_image(ref_path) if ref_path else None
         graph = self.comfy.build_graph(prompt, cfg.get("negative", ""), width, height, count,
-                                       seed, cfg["mode"], ref_name, prefix)
+                                       seed, cfg["mode"], ref_name, prefix, steps=steps)
         with self._lock:
             pid = self.comfy.submit(graph, self.client_id)
             job = {"id": uuid.uuid4().hex, "slug": slug, "kind": kind, "key": key,

@@ -17,10 +17,10 @@ class FakeComfy:
         self.graphs = []
         self.uploads = []
 
-    def build_graph(self, prompt, negative, width, height, count, seed, mode, ref_name, prefix):
+    def build_graph(self, prompt, negative, width, height, count, seed, mode, ref_name, prefix, steps=None):
         self.graphs.append({"prompt": prompt, "negative": negative, "width": width,
                             "height": height, "count": count, "seed": seed, "mode": mode,
-                            "ref_name": ref_name, "prefix": prefix})
+                            "ref_name": ref_name, "prefix": prefix, "steps": steps})
         return {"g": len(self.graphs)}
 
     def upload_image(self, path):
@@ -175,3 +175,15 @@ def test_character_renders_never_overwrite(env):
     renders = store.load_chapter("ch")["characters"][0]["renders"]
     assert len(set(renders)) == 2
     assert all((store.comic_root() / "ch" / r).exists() for r in renders)
+
+
+def test_page_steps_setting_passed_else_mode_default(env):
+    j, _ = env
+    st = store.load_chapter("ch")
+    st["pages"][0]["settings"]["steps"] = 12
+    store.save_chapter(st)
+    j.enqueue("ch", "page", 1)
+    st["pages"][0]["settings"].pop("steps")
+    store.save_chapter(st)
+    j.enqueue("ch", "page", 1)
+    assert [g["steps"] for g in j.comfy.graphs] == [12, None]

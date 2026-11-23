@@ -132,3 +132,9 @@ def test_start_uses_detached_popen(monkeypatch, tmp_path):
     assert calls["a"][0][1].endswith("ComfyUI/main.py")
     assert calls["k"]["start_new_session"] is True
     assert calls["k"]["cwd"].endswith("ComfyUI")
+
+
+def test_graph_steps_override():
+    assert comfy.build_graph("P", "", 8, 8, 1, 1, "full", None, "x", steps=12)["458"]["inputs"]["steps"] == 12
+    assert comfy.build_graph("P", "", 8, 8, 1, 1, "lora8", None, "x", steps=None)["458"]["inputs"]["steps"] == 8
+    assert comfy.build_graph("P", "", 8, 8, 1, 1, "full", None, "x")["458"]["inputs"]["steps"] == 40

@@ -24,7 +24,7 @@ class ComfyError(Exception):
     pass
 
 
-def build_graph(prompt, negative, width, height, count, seed, mode, ref_name, prefix) -> dict:
+def build_graph(prompt, negative, width, height, count, seed, mode, ref_name, prefix, steps=None) -> dict:
     s = _MODES[mode]
     g = {
         "451": {"class_type": "UnetLoaderGGUF",
@@ -43,7 +43,7 @@ def build_graph(prompt, negative, width, height, count, seed, mode, ref_name, pr
                 "inputs": {"width": width, "height": height, "batch_size": count}},
         "458": {"class_type": "KSampler",
                 "inputs": {"model": ["480", 0], "positive": ["452", 0], "negative": ["452", 1],
-                           "latent_image": ["456", 0], "seed": seed, "steps": s["steps"],
+                           "latent_image": ["456", 0], "seed": seed, "steps": s["steps"] if steps is None else steps,
                            "cfg": s["cfg"], "sampler_name": s["sampler_name"],
                            "scheduler": "simple", "denoise": 1.0}},
         "457": {"class_type": "VAEDecode", "inputs": {"samples": ["458", 0], "vae": ["454", 0]}},

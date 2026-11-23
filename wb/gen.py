@@ -73,8 +73,9 @@ def _storyboard_md(state: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _style_line(state: dict) -> str:
-    return f"风格：{state['defaults'].get('style', '')}"
+def _style_line(state: dict, page: dict = None) -> str:
+    style = (page or {}).get("settings", {}).get("style") or state["defaults"].get("style", "")
+    return f"风格：{style}"
 
 
 def generate_storyboard(slug: str, profile: dict, templates: dict) -> dict:
@@ -98,7 +99,7 @@ def generate_page_prompt(slug: str, no: int, profile: dict, templates: dict) -> 
     panels = "\n".join(f"第{i}格：{q['text']}\n原文：{q['source']}"
                        for i, q in enumerate(page["panels"], 1))
     chars = "\n".join(f"{by_id[c]['name']}：{by_id[c]['description']}" for c in page["characters"])
-    user = f"{panels}\n\n出场角色：\n{chars}\n\n{_style_line(state)}"
+    user = f"{panels}\n\n出场角色：\n{chars}\n\n{_style_line(state, page)}"
     out = llm.chat(profile, templates["page_prompt"], user)
     page["prompt"] = out
     f = store.comic_root() / slug / "prompts" / f"{no:02d}-page-{page['name']}.md"

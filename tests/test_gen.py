@@ -107,3 +107,18 @@ def test_character_prompt(monkeypatch):
     assert gen.generate_character_prompt("ch1", "c2", PROFILE, TPL) == "SHEET"
     assert "高个少年" in calls[0][1]
     assert store.load_chapter("ch1")["characters"][1]["sheet_prompt"] == "SHEET"
+
+
+def test_page_style_overrides_default(chapter, monkeypatch):
+    fake_chat(monkeypatch, GOOD_TEXT)
+    gen.generate_storyboard("ch1", PROFILE, TPL)
+    st = store.load_chapter("ch1")
+    st["defaults"]["style"] = "水彩"
+    st["pages"][0]["settings"]["style"] = "赛博"
+    st["pages"][1]["settings"]["style"] = ""
+    store.save_chapter(st)
+    calls = fake_chat(monkeypatch, "P")
+    gen.generate_page_prompt("ch1", 1, PROFILE, TPL)
+    gen.generate_page_prompt("ch1", 2, PROFILE, TPL)
+    assert "风格：赛博" in calls[0][1] and "水彩" not in calls[0][1]
+    assert "风格：水彩" in calls[1][1]

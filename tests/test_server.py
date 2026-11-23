@@ -232,7 +232,7 @@ def test_render_enqueues(api, monkeypatch):
         ComfyError = comfy.ComfyError
         parse_ws = staticmethod(comfy.parse_ws)
         BASE = "http://127.0.0.1:1"
-        build_graph = staticmethod(lambda *a: {})
+        build_graph = staticmethod(lambda *a, **k: {})
         submit = staticmethod(lambda g, cid: "pid")
         upload_image = staticmethod(lambda p: "n")
 
