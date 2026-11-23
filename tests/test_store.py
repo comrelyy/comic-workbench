@@ -1,3 +1,6 @@
+import json
+from datetime import datetime
+
 import pytest
 
 from wb import store
@@ -36,9 +39,38 @@ def test_existing_dir_rejected(root):
 
 def test_save_backs_up(root):
     st = store.create_chapter("abc", "t", "x")
+    first = dict(st)
+    st["title"] = "second"
     store.save_chapter(st)
-    store.save_chapter(st)
-    assert len(list((root / "abc").glob("workbench-backup-*.json"))) >= 1
+    st2 = dict(st, title="third")
+    store.save_chapter(st2)
+    backups = sorted((root / "abc").glob("workbench-backup-*.json"))
+    assert len(backups) == 2
+    titles = sorted(json.loads(b.read_text(encoding="utf-8"))["title"] for b in backups)
+    assert titles == ["second", "t"]
+    assert json.loads((root / "abc" / "workbench.json").read_text(encoding="utf-8"))["title"] == "third"
+    assert first["title"] == "t"
+
+
+def test_backup_same_second_gets_suffix(root, monkeypatch):
+    class FixedDT:
+        @staticmethod
+        def now():
+            return datetime(2026, 11, 23, 10, 0, 0)
+
+    monkeypatch.setattr(store, "datetime", FixedDT)
+    f = root / "a.json"
+    f.write_text("v1", encoding="utf-8")
+    b1 = store.backup(f)
+    f.write_text("v2", encoding="utf-8")
+    b2 = store.backup(f)
+    f.write_text("v3", encoding="utf-8")
+    b3 = store.backup(f)
+    assert b1.name == "a-backup-20261123-100000.json"
+    assert b2.name == "a-backup-20261123-100000-2.json"
+    assert b3.name == "a-backup-20261123-100000-3.json"
+    assert [b.read_text() for b in (b1, b2, b3)] == ["v1", "v2", "v3"]
+    assert store.backup(root / "missing.json") is None
 
 
 def test_list_legacy(root):
