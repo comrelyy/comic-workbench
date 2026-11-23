@@ -276,3 +276,20 @@ def test_put_edited_prompt_rewrites_prompt_md_with_backup(api):
     cur["defaults"]["count"] = 2  # prompt unchanged: md untouched, no new backup
     assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200
     assert len(list(pdir.glob("01-page-a-backup-*.md"))) == 1
+
+
+def test_put_writes_characters_md(api):
+    c, root = api
+    seed_chapter(root)
+    cur = c.call("GET", "/api/chapters/ch-one").json
+    cur["characters"][0].update(description="高个", ref_image="characters/c1-upload-x.png")
+    assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200
+    md = root / "ch-one" / "characters" / "characters.md"
+    text = md.read_text(encoding="utf-8")
+    assert "甲" in text and "高个" in text and "characters/c1-upload-x.png" in text
+    assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200  # unchanged: no backup churn
+    assert not list(md.parent.glob("characters-backup-*.md"))
+    cur["characters"][0]["description"] = "矮个"
+    assert c.call("PUT", "/api/chapters/ch-one", cur).status == 200
+    (bak,) = md.parent.glob("characters-backup-*.md")
+    assert "高个" in bak.read_text(encoding="utf-8") and "矮个" in md.read_text(encoding="utf-8")

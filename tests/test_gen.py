@@ -50,11 +50,11 @@ def test_parse_storyboard_unfenced_and_bad_schema():
 def test_storyboard_invalid_keeps_state(chapter, monkeypatch):
     fake_chat(monkeypatch, GOOD_TEXT)
     gen.generate_storyboard("ch1", PROFILE, TPL)
-    files = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in chapter.iterdir()}
+    files = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in chapter.rglob("*") if p.is_file()}
     fake_chat(monkeypatch, "不是json")
     with pytest.raises(ValueError):
         gen.generate_storyboard("ch1", PROFILE, TPL)
-    now = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in chapter.iterdir()}
+    now = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in chapter.rglob("*") if p.is_file()}
     assert now == files
 
 
@@ -122,3 +122,15 @@ def test_page_style_overrides_default(chapter, monkeypatch):
     gen.generate_page_prompt("ch1", 2, PROFILE, TPL)
     assert "风格：赛博" in calls[0][1] and "水彩" not in calls[0][1]
     assert "风格：水彩" in calls[1][1]
+
+
+def test_storyboard_writes_characters_md_with_backup(chapter, monkeypatch):
+    fake_chat(monkeypatch, GOOD_TEXT)
+    cdir = chapter / "characters"
+    cdir.mkdir()
+    (cdir / "characters.md").write_text("旧的", encoding="utf-8")
+    gen.generate_storyboard("ch1", PROFILE, TPL)
+    md = (cdir / "characters.md").read_text(encoding="utf-8")
+    assert "林夏" in md and "短发少女" in md and "陈远" in md and "参考图" in md
+    (bak,) = cdir.glob("characters-backup-*.md")
+    assert bak.read_text(encoding="utf-8") == "旧的"

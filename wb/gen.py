@@ -73,6 +73,23 @@ def _storyboard_md(state: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write_characters_md(state: dict) -> None:
+    """Human-readable characters/characters.md; rewritten (old one backed up) only when it changes."""
+    lines = [f"# {state.get('title', state['slug'])} 角色", ""]
+    for c in state["characters"]:
+        if not isinstance(c, dict):
+            continue
+        lines += [f"## {c.get('name') or c.get('id', '')}（{c.get('id', '')}）", "",
+                  f"描述：{c.get('description') or ''}", f"参考图：{c.get('ref_image') or '无'}", ""]
+    text = "\n".join(lines)
+    f = store.comic_root() / state["slug"] / "characters" / "characters.md"
+    if f.exists() and f.read_text(encoding="utf-8") == text:
+        return
+    f.parent.mkdir(exist_ok=True)
+    store.backup(f)
+    f.write_text(text, encoding="utf-8")
+
+
 def _style_line(state: dict, page: dict = None) -> str:
     style = (page or {}).get("settings", {}).get("style") or state["defaults"].get("style", "")
     return f"风格：{style}"
@@ -89,6 +106,7 @@ def generate_storyboard(slug: str, profile: dict, templates: dict) -> dict:
     store.backup(md)
     md.write_text(_storyboard_md(state), encoding="utf-8")
     store.save_chapter(state)
+    write_characters_md(state)
     return state
 
 

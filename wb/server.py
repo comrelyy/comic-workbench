@@ -129,6 +129,7 @@ def put_chapter(h, slug):
         for p in pages:
             if _prompt_md_stale(slug, p, old):
                 gen.write_prompt_md(slug, p)
+        gen.write_characters_md(state)
     return 200, {**state, "editable": True}
 
 
