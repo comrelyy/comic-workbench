@@ -226,3 +226,18 @@ def test_start_ws_ignores_system_proxy(monkeypatch):
             break
         time.sleep(0.1)
     assert got and got[0]["type"] == "progress"
+
+
+def test_unload_failure_does_not_block_render(env, monkeypatch, capsys):
+    import urllib.error
+    j, log = env
+    s = settings.load_settings()
+    s["profiles"][0]["unload"] = "ollama"
+    settings.save_settings(s)
+
+    def dead(*a, **k):
+        raise urllib.error.URLError("refused")
+    monkeypatch.setattr(llm, "_post", dead)
+    job = j.enqueue("ch", "page", 1)
+    assert job["status"] == "queued" and log == ["submit"]
+    assert "unload" in capsys.readouterr().err

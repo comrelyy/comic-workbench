@@ -2,6 +2,7 @@
 import json
 import random
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -55,7 +56,10 @@ class Jobs:
         if seed is None:
             seed = random.randint(0, 2**32 - 1)
         count = cfg["count"] if kind == "page" else 1
-        llm.unload(settings.active_profile(settings.load_settings()))
+        try:  # best-effort: a dead or misconfigured model must never block rendering
+            llm.unload(settings.active_profile(settings.load_settings()))
+        except (llm.LLMError, OSError, ValueError) as e:
+            print(f"comic-workbench: model unload failed, rendering anyway: {e}", file=sys.stderr)
         ref_name = self.comfy.upload_image(ref_path) if ref_path else None
         graph = self.comfy.build_graph(prompt, cfg.get("negative", ""), width, height, count,
                                        seed, cfg["mode"], ref_name, prefix, steps=steps)
