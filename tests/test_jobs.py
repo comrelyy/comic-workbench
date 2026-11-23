@@ -16,6 +16,10 @@ class FakeComfy:
         self.log = log
         self.graphs = []
         self.uploads = []
+        self.hist = {}
+
+    def history(self, pid):
+        return self.hist.get(pid)
 
     def build_graph(self, prompt, negative, width, height, count, seed, mode, ref_name, prefix, steps=None):
         self.graphs.append({"prompt": prompt, "negative": negative, "width": width,
@@ -218,14 +222,16 @@ def test_start_ws_ignores_system_proxy(monkeypatch):
     fc = FakeComfy([])
     fc.BASE = f"http://127.0.0.1:{srv.getsockname()[1]}"
     j = jobs.Jobs(comfy=fc)
-    got = []
+    got, reconciled = [], []
     j.on_ws = got.append
+    j.reconcile = lambda: reconciled.append(1)
     j.start_ws()
     for _ in range(40):
         if got:
             break
         time.sleep(0.1)
     assert got and got[0]["type"] == "progress"
+    assert reconciled  # reconcile runs on every (re)connect
 
 
 def test_unload_failure_does_not_block_render(env, monkeypatch, capsys):
@@ -241,3 +247,54 @@ def test_unload_failure_does_not_block_render(env, monkeypatch, capsys):
     job = j.enqueue("ch", "page", 1)
     assert job["status"] == "queued" and log == ["submit"]
     assert "unload" in capsys.readouterr().err
+
+
+OK_HIST = {"outputs": {"485": {"images": [{"filename": "a.png"}]}},
+           "status": {"status_str": "success", "completed": True, "messages": []}}
+ERR_HIST = {"outputs": {}, "status": {"status_str": "error", "completed": False,
+                                      "messages": [["execution_interrupted", {"prompt_id": "pid1"}]]}}
+
+
+def test_reconcile_finishes_job_whose_done_was_missed(env):
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    feed(j, PROGRESS)
+    j.reconcile()  # not in history yet: untouched
+    assert j.list()[0]["status"] == "running"
+    j.comfy.hist["pid1"] = OK_HIST
+    j.reconcile()
+    assert j.list()[0]["status"] == "done"
+    assert len(store.load_chapter("ch")["pages"][0]["versions"]) == 1
+    j.reconcile()
+    feed(j, DONE)  # late duplicate done: no second import
+    assert len(store.load_chapter("ch")["pages"][0]["versions"]) == 1
+
+
+def test_reconcile_error_history_marks_error(env):
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    j.comfy.hist["pid1"] = ERR_HIST
+    j.reconcile()
+    assert j.list()[0]["status"] == "error" and j.list()[0]["error"]
+    assert store.load_chapter("ch")["pages"][0]["versions"] == []
+
+
+def test_reconcile_unknown_pid_or_comfy_down_leaves_job(env):
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    j.comfy.hist["other"] = OK_HIST
+    j.reconcile()
+    assert j.list()[0]["status"] == "queued"
+
+    def down(pid):
+        raise OSError("refused")
+    j.comfy.history = down
+    j.reconcile()
+    assert j.list()[0]["status"] == "queued"
+
+
+def test_ws_interrupted_is_error(env):
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    feed(j, PROGRESS, {"type": "execution_interrupted", "data": {"prompt_id": "pid1"}})
+    assert j.list()[0]["status"] == "error"

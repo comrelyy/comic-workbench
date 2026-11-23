@@ -102,6 +102,11 @@ def submit(graph: dict, client_id: str) -> str:
     return json.loads(_open(req, 30))["prompt_id"]
 
 
+def history(prompt_id: str):
+    """The /history entry for prompt_id, or None while ComfyUI has not finished it."""
+    return json.loads(_open(urllib.request.Request(f"{BASE}/history/{prompt_id}"), 30)).get(prompt_id)
+
+
 def outputs(prompt_id: str) -> list[dict]:
     hist = json.loads(_open(urllib.request.Request(f"{BASE}/history/{prompt_id}"), 30))
     return hist[prompt_id]["outputs"]["485"]["images"]
@@ -119,6 +124,6 @@ def parse_ws(msg: dict):
         return ("progress", d.get("prompt_id", ""), d["value"], d["max"])
     if t == "executing" and d.get("node") is None:
         return ("done", d.get("prompt_id", ""), 0, 0)
-    if t == "execution_error":
+    if t in ("execution_error", "execution_interrupted"):
         return ("error", d.get("prompt_id", ""), 0, 0)
     return None

@@ -52,6 +52,7 @@ def test_parse_ws():
     assert comfy.parse_ws({"type": "execution_error", "data": {"prompt_id": "a"}}) == ("error", "a", 0, 0)
     assert comfy.parse_ws({"type": "executing", "data": {"prompt_id": "a", "node": "458"}}) is None
     assert comfy.parse_ws({"type": "status", "data": {}}) is None
+    assert comfy.parse_ws({"type": "execution_interrupted", "data": {"prompt_id": "a"}})[:2] == ("error", "a")
 
 
 @pytest.fixture
@@ -138,3 +139,12 @@ def test_graph_steps_override():
     assert comfy.build_graph("P", "", 8, 8, 1, 1, "full", None, "x", steps=12)["458"]["inputs"]["steps"] == 12
     assert comfy.build_graph("P", "", 8, 8, 1, 1, "lora8", None, "x", steps=None)["458"]["inputs"]["steps"] == 8
     assert comfy.build_graph("P", "", 8, 8, 1, 1, "full", None, "x")["458"]["inputs"]["steps"] == 40
+
+
+def test_history_present_and_absent(server):
+    seen, state = server
+    state["body"] = json.dumps({"p": {"outputs": {}, "status": {"status_str": "success"}}}).encode()
+    assert comfy.history("p")["status"]["status_str"] == "success"
+    assert seen[-1][1] == "/history/p"
+    state["body"] = b"{}"
+    assert comfy.history("p") is None

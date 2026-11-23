@@ -87,8 +87,11 @@ class Jobs:
                 job.update(status="error", error="execution_error")
             else:
                 job["status"] = "finishing"
-        if kind != "done":
-            return
+        if kind == "done":
+            self._complete(job, pid, seed)
+
+    def _complete(self, job: dict, pid: str, seed: int) -> None:
+        """Import outputs; caller has already moved the job to "finishing" under the lock."""
         try:
             self._finish(job, pid, seed)
             status, err = "done", ""
@@ -96,6 +99,30 @@ class Jobs:
             status, err = "error", str(e) or type(e).__name__
         with self._lock:
             job.update(status=status, error=err)
+
+    def reconcile(self) -> None:
+        """Catch up on jobs whose ws "done"/error was missed, using ComfyUI's /history."""
+        with self._lock:
+            pending = [(pid, e) for pid, e in self._by_pid.items() if e[0]["status"] in ("queued", "running")]
+        for pid, (job, seed) in pending:
+            try:
+                h = self.comfy.history(pid)
+            except Exception as e:  # noqa: BLE001 - ComfyUI down/unreachable: try again later
+                print(f"comic-workbench: reconcile {pid} failed: {e}", file=sys.stderr)
+                continue
+            if not h:
+                continue
+            failed = (h.get("status") or {}).get("status_str") == "error"
+            if not failed and not h.get("outputs"):
+                continue
+            with self._lock:
+                if job["status"] not in ("queued", "running"):
+                    continue
+                if failed:
+                    job.update(status="error", error="execution_error")
+                    continue
+                job["status"] = "finishing"
+            self._complete(job, pid, seed)
 
     def _finish(self, job: dict, pid: str, seed: int) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,10 +155,19 @@ class Jobs:
 
         url = self.comfy.BASE.replace("http", "ws", 1) + f"/ws?clientId={self.client_id}"
 
+        def reconcile_async(*_a):
+            threading.Thread(target=self.reconcile, daemon=True).start()
+
+        def timer():
+            while True:
+                time.sleep(60)
+                self.reconcile()
+
         def run():
             while True:
                 app = websocket.WebSocketApp(
-                    url, on_message=lambda _ws, m: isinstance(m, str) and self.on_ws(json.loads(m)))
+                    url, on_open=reconcile_async,
+                    on_message=lambda _ws, m: isinstance(m, str) and self.on_ws(json.loads(m)))
                 # websocket-client only consults http_no_proxy when a proxy host is given; without this the
                 # HTTP_PROXY env var is used for 127.0.0.1 and the connection (and all progress) is lost.
                 app.run_forever(http_proxy_host="127.0.0.1", http_proxy_port=1, proxy_type="http",
@@ -139,3 +175,4 @@ class Jobs:
                 time.sleep(5)
 
         threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=timer, daemon=True).start()
