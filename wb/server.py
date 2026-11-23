@@ -2,7 +2,6 @@
 import json
 import re
 import shutil
-import urllib.error
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,7 +17,6 @@ MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp
         ".txt": "text/plain; charset=utf-8", ".json": "application/json",
         ".html": "text/html; charset=utf-8"}
 UPLOAD_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
-LLM_ERRORS = (llm.LLMError, urllib.error.URLError, OSError, KeyError, json.JSONDecodeError)
 
 
 class ApiError(Exception):
@@ -65,15 +63,6 @@ def _need_dict(body, *keys):
     return [body.get(k) for k in keys]
 
 
-def _llm_call(fn, *args):
-    try:
-        return fn(*args)
-    except LLM_ERRORS as e:
-        raise ApiError(502, "llm_error", str(e) or type(e).__name__)
-    except ValueError as e:
-        raise ApiError(422, "bad_storyboard", str(e))
-
-
 def _prompt_gen(fn, slug, key, code, *args):
     s = settings.load_settings()
     try:
@@ -84,7 +73,7 @@ def _prompt_gen(fn, slug, key, code, *args):
         return fn(slug, key, profile, s["templates"])
     except StopIteration:
         raise ApiError(404, code, str(key))
-    except LLM_ERRORS as e:
+    except llm.LLMError as e:
         raise ApiError(502, "llm_error", str(e) or type(e).__name__)
     except ValueError as e:
         raise ApiError(422, "bad_storyboard", str(e))
@@ -148,9 +137,9 @@ def _prompt_md_stale(slug, p, old) -> bool:
 
 def storyboard(h, slug):
     _editable(slug)
-    s = settings.load_settings()
     with store.CHAPTER_LOCK:
-        state = _llm_call(lambda: gen.generate_storyboard(slug, settings.active_profile(s), s["templates"]))
+        state = _prompt_gen(lambda sl, _k, profile, tpl: gen.generate_storyboard(sl, profile, tpl),
+                            slug, None, "no_such_chapter")
     return 200, {**state, "editable": True}
 
 

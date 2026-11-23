@@ -319,3 +319,23 @@ def test_json_routes_require_json_content_type_415(api):
     assert r.status == 415
     r = c.call("POST", "/api/chapters", raw=body, ctype="application/json; charset=utf-8")
     assert r.status == 200
+
+
+def test_model_reply_errors_are_llm_error_disk_errors_are_internal(api, monkeypatch):
+    c, root = api
+    seed_chapter(root)
+    monkeypatch.setattr(llm, "_post", lambda *a, **k: '{"error": "no choices here"}')
+    for path in ("/api/chapters/ch-one/storyboard", "/api/chapters/ch-one/pages/1/prompt"):
+        r = c.call("POST", path)
+        assert r.status == 502 and r.json["error"] == "llm_error", path
+    monkeypatch.setattr(llm, "_post", lambda *a, **k: "not json at all")
+    assert c.call("POST", "/api/chapters/ch-one/pages/1/prompt").json["error"] == "llm_error"
+
+    def timeout(*a, **k):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr(llm, "_post", timeout)
+    assert c.call("POST", "/api/chapters/ch-one/pages/1/prompt").json["error"] == "llm_error"
+    monkeypatch.setattr(llm, "_post", lambda *a, **k: json.dumps({"choices": [{"message": {"content": "ok"}}]}))
+    (root / "ch-one" / "prompts").write_text("a file where the prompts dir should be")
+    r = c.call("POST", "/api/chapters/ch-one/pages/1/prompt")
+    assert r.status == 500 and r.json["error"] == "internal"

@@ -8,6 +8,18 @@ _FENCE = re.compile(r"```json\s*(.*?)```", re.S)
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
+def _chat(profile: dict, system: str, user: str) -> str:
+    """llm.chat with every model-side failure (network, timeout, malformed reply) as LLMError.
+
+    Only this call is wrapped, so local disk errors elsewhere are not mistaken for model errors."""
+    try:
+        return llm.chat(profile, system, user)
+    except llm.LLMError:
+        raise
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        raise llm.LLMError(f"{type(e).__name__}: {e}") from e
+
+
 def parse_storyboard(text: str) -> dict:
     m = _FENCE.search(text)
     try:
@@ -99,7 +111,7 @@ def generate_storyboard(slug: str, profile: dict, templates: dict) -> dict:
     d = store.comic_root() / slug
     state = store.load_chapter(slug)
     source = (d / "source.txt").read_text(encoding="utf-8")
-    reply = llm.chat(profile, templates["storyboard"], f"{source}\n\n{_style_line(state)}")
+    reply = _chat(profile, templates["storyboard"], f"{source}\n\n{_style_line(state)}")
     data = parse_storyboard(reply)
     _build_state(state, data)
     md = d / "storyboard.md"
@@ -126,7 +138,7 @@ def generate_page_prompt(slug: str, no: int, profile: dict, templates: dict) -> 
                        for i, q in enumerate(page["panels"], 1))
     chars = "\n".join(f"{by_id[c]['name']}：{by_id[c]['description']}" for c in page["characters"])
     user = f"{panels}\n\n出场角色：\n{chars}\n\n{_style_line(state, page)}"
-    out = llm.chat(profile, templates["page_prompt"], user)
+    out = _chat(profile, templates["page_prompt"], user)
     page["prompt"] = out
     write_prompt_md(slug, page)
     store.save_chapter(state)
@@ -137,7 +149,7 @@ def generate_character_prompt(slug: str, cid: str, profile: dict, templates: dic
     state = store.load_chapter(slug)
     char = next(c for c in state["characters"] if c["id"] == cid)
     user = f"{char['name']}：{char['description']}\n\n{_style_line(state)}"
-    out = llm.chat(profile, templates["character_prompt"], user)
+    out = _chat(profile, templates["character_prompt"], user)
     char["sheet_prompt"] = out
     store.save_chapter(state)
     return out
