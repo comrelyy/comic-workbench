@@ -1,0 +1,136 @@
+import json
+
+import pytest
+from PIL import Image
+
+from wb import comfy as real_comfy
+from wb import jobs, llm, settings, store
+
+
+class FakeComfy:
+    BASE = "http://127.0.0.1:8188"
+    ComfyError = real_comfy.ComfyError
+    parse_ws = staticmethod(real_comfy.parse_ws)
+
+    def __init__(self, log):
+        self.log = log
+        self.graphs = []
+        self.uploads = []
+
+    def build_graph(self, prompt, negative, width, height, count, seed, mode, ref_name, prefix):
+        self.graphs.append({"prompt": prompt, "negative": negative, "width": width,
+                            "height": height, "count": count, "seed": seed, "mode": mode,
+                            "ref_name": ref_name, "prefix": prefix})
+        return {"g": len(self.graphs)}
+
+    def upload_image(self, path):
+        self.uploads.append(path)
+        return f"up-{path.name}"
+
+    def submit(self, graph, client_id):
+        self.log.append("submit")
+        return "pid1"
+
+    def outputs(self, pid):
+        return [{"filename": "a.png"}]
+
+    def download(self, img, dest):
+        Image.new("RGB", (8, 8), "red").save(dest)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMIC_ROOT", str(tmp_path / "root"))
+    monkeypatch.setenv("WB_SETTINGS", str(tmp_path / "s.json"))
+    settings.save_settings({"profiles": [{"name": "p", "base_url": "http://x/v1", "model": "m",
+                                          "api_key": "", "unload": ""}], "active": "p",
+                            "templates": {}})
+    log = []
+    monkeypatch.setattr(llm, "_post", lambda *a, **k: log.append("unload"))
+    state = store.create_chapter("ch", "T", "text")
+    d = store.comic_root() / "ch"
+    (d / "characters").mkdir()
+    for cid in ("c1", "c2"):
+        Image.new("RGB", (30, 40), "blue").save(d / "characters" / f"{cid}.png")
+    state["characters"] = [
+        {"id": "c1", "name": "A", "description": "", "ref_image": "characters/c1.png",
+         "uploads": [], "sheet_prompt": "sheet A"},
+        {"id": "c2", "name": "B", "description": "", "ref_image": "characters/c2.png",
+         "uploads": [], "sheet_prompt": "sheet B"}]
+    state["pages"] = [{"no": 1, "name": "intro", "characters": ["c1", "c2"], "panels": [],
+                       "prompt": "exact 原样 prompt", "settings": {"seed": 7}, "versions": []}]
+    store.save_chapter(state)
+    return jobs.Jobs(comfy=FakeComfy(log)), log
+
+
+def feed(j, *msgs):
+    for m in msgs:
+        j.on_ws(m)
+
+
+PROGRESS = {"type": "progress", "data": {"prompt_id": "pid1", "value": 3, "max": 40}}
+DONE = {"type": "executing", "data": {"prompt_id": "pid1", "node": None}}
+ERR = {"type": "execution_error", "data": {"prompt_id": "pid1"}}
+
+
+def test_enqueue_page_uses_prompt_verbatim_and_refs(env):
+    j, _ = env
+    job = j.enqueue("ch", "page", 1)
+    g = j.comfy.graphs[0]
+    assert g["prompt"] == "exact 原样 prompt" and g["negative"] == ""
+    assert g["seed"] == 7 and g["prefix"] == "wb_ch_01-page-intro"
+    composed = store.comic_root() / "ch" / "characters" / "ref-page-01.png"
+    assert composed.exists() and j.comfy.uploads == [composed]
+    assert g["ref_name"] == "up-ref-page-01.png"
+    assert job["status"] == "queued" and j.list()[0]["id"] == job["id"]
+
+
+def test_progress_and_done(env):
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    feed(j, PROGRESS)
+    assert (j.list()[0]["status"], j.list()[0]["step"], j.list()[0]["max"]) == ("running", 3, 40)
+    feed(j, DONE)
+    assert j.list()[0]["status"] == "done"
+    st = store.load_chapter("ch")
+    page = st["pages"][0]
+    assert len(page["versions"]) == 1 and page["versions"][0]["seed"] == 7
+    assert (store.comic_root() / "ch" / page["current"]).exists()
+
+
+def test_error_status(env):
+    j, _ = env
+    j.enqueue("ch", "page", 1)
+    before = (store.comic_root() / "ch" / "workbench.json").read_text(encoding="utf-8")
+    feed(j, PROGRESS, ERR)
+    assert j.list()[0]["status"] == "error" and j.list()[0]["error"]
+    assert (store.comic_root() / "ch" / "workbench.json").read_text(encoding="utf-8") == before
+
+
+def test_unload_before_render_only_for_ollama(env):
+    j, log = env
+    s = settings.load_settings()
+    s["profiles"][0]["unload"] = "ollama"
+    settings.save_settings(s)
+    j.enqueue("ch", "page", 1)
+    assert log == ["unload", "submit"]
+    s["profiles"][0]["unload"] = ""
+    settings.save_settings(s)
+    log.clear()
+    j.enqueue("ch", "page", 1)
+    assert log == ["submit"]
+
+
+def test_character_render_saved_as_ref_when_none(env):
+    j, _ = env
+    st = store.load_chapter("ch")
+    st["characters"][0]["ref_image"] = None
+    store.save_chapter(st)
+    j.enqueue("ch", "character", "c1")
+    g = j.comfy.graphs[0]
+    assert (g["prompt"], g["width"], g["height"], g["count"], g["ref_name"]) == (
+        "sheet A", 1472, 1088, 1, None)
+    feed(j, DONE)
+    c = store.load_chapter("ch")["characters"][0]
+    assert len(c["renders"]) == 1 and c["ref_image"] == c["renders"][0]
+    assert (store.comic_root() / "ch" / c["ref_image"]).exists()

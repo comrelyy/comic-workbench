@@ -1,0 +1,122 @@
+"""Render job queue: submits graphs to ComfyUI and applies results from ws progress."""
+import json
+import random
+import tempfile
+import threading
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from wb import comfy as real_comfy
+from wb import images, llm, settings, store
+
+CHAR_WIDTH, CHAR_HEIGHT = 1472, 1088
+
+
+class Jobs:
+    def __init__(self, comfy=real_comfy):
+        self.comfy = comfy
+        self.client_id = uuid.uuid4().hex
+        self._lock = threading.RLock()
+        self._jobs = []
+        self._by_pid = {}
+
+    def list(self) -> list:
+        with self._lock:
+            return [dict(j) for j in self._jobs]
+
+    def enqueue(self, slug: str, kind: str, key) -> dict:
+        state = store.load_chapter(slug)
+        d = store.comic_root() / slug
+        d.mkdir(exist_ok=True)
+        defaults = state["defaults"]
+        ref_path = None
+        if kind == "page":
+            page = next(p for p in state["pages"] if p["no"] == key)
+            cfg = {**defaults, **page.get("settings", {})}
+            prompt, width, height = page["prompt"], cfg["width"], cfg["height"]
+            refs = [d / c["ref_image"] for c in state["characters"]
+                    if c["id"] in page["characters"] and c.get("ref_image")]
+            prefix = f"wb_{slug}_{images.page_stem(page)}"
+            if len(refs) > 1:
+                (d / "characters").mkdir(exist_ok=True)
+                ref_path = images.compose_refs(refs, d / "characters" / f"ref-page-{key:02d}.png")
+            elif refs:
+                ref_path = refs[0]
+        else:
+            char = next(c for c in state["characters"] if c["id"] == key)
+            cfg = dict(defaults)
+            prompt, width, height = char["sheet_prompt"], CHAR_WIDTH, CHAR_HEIGHT
+            prefix = f"wb_{slug}_{key}"
+        seed = cfg.get("seed")
+        if seed is None:
+            seed = random.randint(0, 2**32 - 1)
+        count = cfg["count"] if kind == "page" else 1
+        llm.unload(settings.active_profile(settings.load_settings()))
+        ref_name = self.comfy.upload_image(ref_path) if ref_path else None
+        graph = self.comfy.build_graph(prompt, cfg.get("negative", ""), width, height, count,
+                                       seed, cfg["mode"], ref_name, prefix)
+        with self._lock:
+            pid = self.comfy.submit(graph, self.client_id)
+            job = {"id": uuid.uuid4().hex, "slug": slug, "kind": kind, "key": key,
+                   "status": "queued", "step": 0, "max": 0, "error": ""}
+            self._jobs.append(job)
+            self._by_pid[pid] = (job, seed)
+        return dict(job)
+
+    def on_ws(self, msg: dict) -> None:
+        ev = self.comfy.parse_ws(msg)
+        if not ev:
+            return
+        kind, pid, value, mx = ev
+        with self._lock:
+            entry = self._by_pid.get(pid)
+            if not entry or entry[0]["status"] in ("done", "error"):
+                return
+            job, seed = entry
+            if kind == "progress":
+                job.update(status="running", step=value, max=mx)
+            elif kind == "error":
+                job.update(status="error", error="execution_error")
+            else:
+                try:
+                    self._finish(job, pid, seed)
+                    job["status"] = "done"
+                except Exception as e:  # noqa: BLE001 - surfaced to the UI via job["error"]
+                    job.update(status="error", error=str(e) or type(e).__name__)
+
+    def _finish(self, job: dict, pid: str, seed: int) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            files = []
+            for i, img in enumerate(self.comfy.outputs(pid), 1):
+                dest = Path(tmp) / f"out-{i}.png"
+                self.comfy.download(img, dest)
+                files.append(dest)
+            state = store.load_chapter(job["slug"])
+            if job["kind"] == "page":
+                images.add_versions(state, job["key"], files, seed)
+            else:
+                char = next(c for c in state["characters"] if c["id"] == job["key"])
+                cdir = store.comic_root() / job["slug"] / "characters"
+                cdir.mkdir(exist_ok=True)
+                rel = f"characters/{job['key']}-{datetime.now():%Y%m%d-%H%M%S}.png"
+                files[0].replace(cdir.parent / rel)
+                char.setdefault("renders", []).append(rel)
+                if not char.get("ref_image"):
+                    char["ref_image"] = rel
+            store.save_chapter(state)
+
+    def start_ws(self) -> None:
+        import websocket
+
+        url = self.comfy.BASE.replace("http", "ws", 1) + f"/ws?clientId={self.client_id}"
+
+        def run():
+            while True:
+                app = websocket.WebSocketApp(
+                    url, on_message=lambda _ws, m: isinstance(m, str) and self.on_ws(json.loads(m)))
+                app.run_forever()
+                time.sleep(5)
+
+        threading.Thread(target=run, daemon=True).start()
