@@ -99,23 +99,24 @@ class Jobs:
                 dest = Path(tmp) / f"out-{i}.png"
                 self.comfy.download(img, dest)
                 files.append(dest)
-            state = store.load_chapter(job["slug"])
-            if job["kind"] == "page":
-                images.add_versions(state, job["key"], files, seed)
-            else:
-                char = next(c for c in state["characters"] if c["id"] == job["key"])
-                cdir = store.comic_root() / job["slug"] / "characters"
-                cdir.mkdir(exist_ok=True)
-                stamp, n = f"{datetime.now():%Y%m%d-%H%M%S}", 1
-                rel = f"characters/{job['key']}-{stamp}.png"
-                while (cdir.parent / rel).exists():
-                    n += 1
-                    rel = f"characters/{job['key']}-{stamp}-{n}.png"
-                shutil.move(str(files[0]), cdir.parent / rel)
-                char.setdefault("renders", []).append(rel)
-                if not char.get("ref_image"):
-                    char["ref_image"] = rel
-            store.save_chapter(state)
+            with store.CHAPTER_LOCK:
+                state = store.load_chapter(job["slug"])
+                if job["kind"] == "page":
+                    images.add_versions(state, job["key"], files, seed)
+                else:
+                    char = next(c for c in state["characters"] if c["id"] == job["key"])
+                    cdir = store.comic_root() / job["slug"] / "characters"
+                    cdir.mkdir(exist_ok=True)
+                    stamp, n = f"{datetime.now():%Y%m%d-%H%M%S}", 1
+                    rel = f"characters/{job['key']}-{stamp}.png"
+                    while (cdir.parent / rel).exists():
+                        n += 1
+                        rel = f"characters/{job['key']}-{stamp}-{n}.png"
+                    shutil.move(str(files[0]), cdir.parent / rel)
+                    char.setdefault("renders", []).append(rel)
+                    if not char.get("ref_image"):
+                        char["ref_image"] = rel
+                store.save_chapter(state)
 
     def start_ws(self) -> None:
         import websocket

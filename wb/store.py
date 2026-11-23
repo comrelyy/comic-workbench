@@ -3,10 +3,13 @@ import json
 import os
 import re
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+# serialises load->modify->save of chapter state across HTTP handlers and job finish
+CHAPTER_LOCK = threading.RLock()
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 DEFAULTS = {
