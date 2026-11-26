@@ -324,8 +324,10 @@ class TestQueueEndToEnd(unittest.TestCase):
         ids = actions.generate_role(actions.shot_request("yanyu", "rent-500", "09", sid, n=2))
         self.assertEqual(len(ids), 2)
         jobs.tick()
+        self.assertTrue(all(jobs.get(i).get("prompt_id") for i in ids))   # 一次全部交给 ComfyUI
+        jobs.tick()
         running = [j for j in jobs.all_jobs() if j["status"] == "running"]
-        self.assertEqual(len(running), 1)                  # 一次只交 1 张
+        self.assertEqual(len(running), 1)                  # ComfyUI 一次只跑 1 张
         drain()
         a, b = (jobs.get(i) for i in ids)
         self.assertEqual((a["status"], b["status"]), ("success", "success"))
@@ -355,6 +357,7 @@ class TestQueueEndToEnd(unittest.TestCase):
         self.assertEqual((j["status"], j["error"], j["fix"]), ("error", "内存不足", "stop_ollama"))
         jid = actions.generate_free(work)[0]
         jobs.tick()
+        jobs.tick()                                        # 看到它在 ComfyUI 里开跑
         FAKE.forget_running()
         for _ in range(4):
             jobs.tick()
@@ -387,6 +390,67 @@ class TestQueueEndToEnd(unittest.TestCase):
         self.assertTrue(all(j["id"].startswith(("mac-", "win-")) for j in jobs.all_jobs()))
         with self.assertRaises(PermissionError):
             picks.set_state("win-0001", "pick")
+
+
+class TestSubmitAll(unittest.TestCase):
+    """出图任务一次全部交给 ComfyUI 排队，工作台停了也能画完"""
+    W = {"work": "yanyu", "text": "empty hallway", "style": "project", "n": 3}
+
+    def setUp(self):
+        drain()
+
+    def tearDown(self):
+        jobs.set_paused(False)
+        jobs.clear_queue()
+        drain()
+
+    def test_all_queued_jobs_go_to_comfy_at_once(self):
+        ids = actions.generate_free(self.W)
+        jobs.tick()
+        pids = [jobs.get(i)["prompt_id"] for i in ids]
+        self.assertEqual(FAKE.pending, pids)
+        jobs.tick()
+        self.assertEqual([jobs.get(i)["status"] for i in ids], ["running", "queued", "queued"])
+
+    def test_front_moves_job_ahead_inside_comfy(self):
+        a, b, c = actions.generate_free(self.W)
+        jobs.tick()
+        jobs.move_front(c)
+        jobs.tick()
+        self.assertEqual(FAKE.pending, [jobs.get(x)["prompt_id"] for x in (a, c, b)])
+
+    def test_pause_withdraws_waiting_and_resume_resubmits(self):
+        a, b, c = actions.generate_free(self.W)
+        jobs.tick()
+        jobs.tick()
+        jobs.set_paused(True)
+        self.assertEqual(FAKE.pending, [jobs.get(a)["prompt_id"]])     # 正在跑的那张不动
+        self.assertEqual([jobs.get(x).get("prompt_id") for x in (b, c)], [None, None])
+        jobs.tick()
+        self.assertEqual(len(FAKE.pending), 1)
+        jobs.set_paused(False)
+        jobs.tick()
+        self.assertEqual(FAKE.pending, [jobs.get(x)["prompt_id"] for x in (a, b, c)])
+
+    def test_comfy_restart_requeues_waiting_but_loses_running(self):
+        a, b, c = actions.generate_free(self.W)
+        jobs.tick()
+        jobs.tick()
+        FAKE.forget_running()
+        for _ in range(4):
+            jobs.tick()
+        self.assertEqual(jobs.get(a)["status"], "lost")
+        self.assertEqual(FAKE.pending, [jobs.get(x)["prompt_id"] for x in (b, c)])
+        drain()
+        self.assertEqual([jobs.get(x)["status"] for x in (b, c)], ["success", "success"])
+
+    def test_clear_queue_removes_waiting_from_comfy(self):
+        a, b, c = actions.generate_free(self.W)
+        jobs.tick()
+        jobs.tick()
+        jobs.clear_queue()
+        self.assertEqual(FAKE.pending, [jobs.get(a)["prompt_id"]])
+        self.assertEqual([jobs.get(x)["status"] for x in (b, c)], ["cancelled", "cancelled"])
 
 
 if __name__ == "__main__":

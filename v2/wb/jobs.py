@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """任务：每台机器只写自己的 jobs/<机器名>.json，读取时合并所有机器。
 
-工作台自己排队，一次只交 1 张给 ComfyUI；取消 / 调顺序 / 暂停 随时生效。
-重启后：running 的继续轮询（ComfyUI 历史里没有、队列里也没有 → 已丢失），queued 的接着排。
+出图任务一进来就全部交给 ComfyUI 排队，工作台停了 ComfyUI 也会画完。
+queued = 还没交、或已交但还在 ComfyUI 里排队（有 prompt_id）；running = 在 ComfyUI 里开跑了。
+提前 = 从 ComfyUI 队列撤回再插到最前；暂停 = 撤回所有排队中的，继续时再交。
+重启后按 prompt_id 去 ComfyUI 领结果。开跑后消失 → 已丢失；排队中消失（ComfyUI 重启）→ 重新交。
 """
 import glob
 import os
@@ -152,9 +154,31 @@ def cancel(jid):
 def move_front(jid):
     with _lock:
         q = [j for j in _jobs.values() if j["status"] == "queued"]
-        if jid in _jobs and q:
-            _jobs[jid]["order"] = min(j["order"] for j in q) - 1
-            save()
+        j = _jobs.get(jid)
+        if not j or j["status"] != "queued":
+            return
+        j["order"] = min(x["order"] for x in q) - 1
+        j["front"] = True
+        save()
+    if j.get("prompt_id"):
+        _withdraw([j])
+
+
+def _withdraw(js):
+    """把还在 ComfyUI 里排队（没开跑）的任务撤回来，下次 tick 重新交"""
+    base = config.load()["comfyui"]["url"]
+    try:
+        _, pend = comfy.queue_ids(base)
+        back = [j for j in js if j.get("prompt_id") in pend]
+        if back:
+            comfy.withdraw(base, [j["prompt_id"] for j in back])
+    except Exception:
+        return
+    with _lock:
+        for j in back:
+            if j["status"] == "queued":
+                j.pop("prompt_id", None)
+        save()
 
 
 def retry(jid, **override):
@@ -168,14 +192,24 @@ def retry(jid, **override):
 
 def clear_queue():
     with _lock:
-        for j in _jobs.values():
-            if j["status"] == "queued":
-                j.update(status="cancelled", error="清空排队", completed=time.time())
+        q = [j for j in _jobs.values() if j["status"] == "queued"]
+        for j in q:
+            j.update(status="cancelled", error="清空排队", completed=time.time())
         save()
+    sent = [j["prompt_id"] for j in q if j.get("prompt_id")]
+    if sent:
+        try:
+            comfy.withdraw(config.load()["comfyui"]["url"], sent)
+        except Exception:
+            pass
 
 
 def set_paused(v):
     _state["paused"] = bool(v)
+    if v:
+        with _lock:
+            q = [j for j in _jobs.values() if j["status"] == "queued" and j.get("prompt_id")]
+        _withdraw(q)
 
 
 def paused():
@@ -225,7 +259,7 @@ def _local_ref(p):
     return store.absr(p) if not os.path.isabs(p) else p
 
 
-def _submit(j, cfg):
+def _submit(j, cfg, front=False):
     base = cfg["comfyui"]["url"]
     tpl = store.read_json(store.absr(j["workflow"]))
     if tpl is None:
@@ -237,7 +271,7 @@ def _submit(j, cfg):
     names = [comfy.upload_image(base, _local_ref(r)) for r in j.get("refs", [])]
     prompt, cap = comfy.build(tpl, j["positive"], j.get("negative", ""), j.get("width"), j.get("height"),
                               j.get("prefix") or ("WB_" + j["id"]), j.get("seed"), names)
-    return comfy.submit(base, prompt)
+    return comfy.submit(base, prompt, front=front)
 
 
 def _fail(j, msg):
@@ -246,21 +280,28 @@ def _fail(j, msg):
 
 
 def tick():
-    """队列推进一步：轮询运行中的任务；空闲时提交下一个。返回是否有变化。"""
+    """队列推进一步：轮询已交给 ComfyUI 的任务；把还没交的全部交出去。返回是否有变化。"""
     cfg = config.load()
     base = cfg["comfyui"]["url"]
     changed = False
     with _lock:
-        running = [j for j in _jobs.values() if j["status"] == "running" and j.get("prompt_id")]
-    for j in running:
+        sent = [j for j in _jobs.values() if j["status"] in ACTIVE and j.get("prompt_id")]
+    run = pend = None
+    if sent:
         try:
-            rec = comfy.history(base, j["prompt_id"])
+            run, pend = comfy.queue_ids(base)
         except Exception:
-            continue  # ComfyUI 暂时连不上，下次再看
+            pass  # ComfyUI 暂时连不上，下次再看
+    for j in sent:
+        pid = j["prompt_id"]
+        try:
+            rec = comfy.history(base, pid)
+        except Exception:
+            continue
         if rec:
             status, imgs, msg = comfy.result(rec)
             with _lock:
-                if j["status"] != "running":
+                if j["status"] not in ACTIVE or j.get("prompt_id") != pid:
                     continue
                 if status == "success" and imgs:
                     j.update(status="success", images=imgs, completed=time.time())
@@ -276,42 +317,52 @@ def tick():
                         h(j)
                     except Exception:
                         traceback.print_exc()
+        elif run is None:
+            continue
+        elif pid in run or pid in pend:
+            with _lock:
+                j["_miss"] = 0
+                if pid in run and j["status"] == "queued":
+                    j.update(status="running", started=time.time())
+                    save()
+                    changed = True
         else:
-            try:
-                r, p = comfy.queue_ids(base)
-            except Exception:
-                continue
-            if j["prompt_id"] not in r and j["prompt_id"] not in p:
-                miss = j.get("_miss", 0) + 1
-                with _lock:
-                    j["_miss"] = miss
-                    if miss >= 3:
+            with _lock:
+                j["_miss"] = j.get("_miss", 0) + 1
+                if j["_miss"] >= 3:
+                    if j["status"] == "running":
                         j.update(status="lost", error="已丢失",
                                  why="ComfyUI 里找不到这个任务（被删除，或 ComfyUI 重启后历史已清空）", completed=time.time())
-                        save()
-                        changed = True
+                    else:   # 还没开跑就不见了（多半是 ComfyUI 重启）：重新交
+                        j.pop("prompt_id", None)
+                        j["_miss"] = 0
+                    save()
+                    changed = True
+    if _state["paused"]:
+        return changed
     with _lock:
-        busy = any(j["status"] == "running" and j.get("prompt_id") for j in _jobs.values())
-        q = sorted([j for j in _jobs.values() if j["status"] == "queued" and j.get("kind") != "storyboard"],
+        q = sorted([j for j in _jobs.values()
+                    if j["status"] == "queued" and not j.get("prompt_id") and j.get("kind") != "storyboard"],
                    key=lambda j: j["order"])
-    if not busy and q and not _state["paused"]:
-        j = q[0]
+    for j in q:
         try:
-            pid = _submit(j, cfg)
-            with _lock:
-                if j["status"] == "queued":
-                    j.update(status="running", prompt_id=pid, started=time.time())
-                else:
-                    comfy.cancel(base, pid)
-                save()
-            changed = True
+            pid = _submit(j, cfg, front=bool(j.get("front")))
         except OSError:
-            pass  # ComfyUI 没开：留在队列里
+            break  # ComfyUI 没开：留在队列里
         except Exception as e:
             with _lock:
                 _fail(j, str(e))
                 save()
             changed = True
+            continue
+        with _lock:
+            if j["status"] == "queued" and not j.get("prompt_id"):
+                j["prompt_id"] = pid
+                j.pop("front", None)
+            else:
+                comfy.cancel(base, pid)
+            save()
+        changed = True
     return changed
 
 

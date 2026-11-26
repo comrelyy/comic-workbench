@@ -235,8 +235,11 @@ def upload_image(base, local_path, subfolder="wb"):
     return (r.get("subfolder") + "/" if r.get("subfolder") else "") + r["name"]
 
 
-def submit(base, prompt, client_id="workbench"):
-    r = net.post_json(base + "/prompt", {"prompt": prompt, "client_id": client_id}, timeout=30)
+def submit(base, prompt, client_id="workbench", front=False):
+    body = {"prompt": prompt, "client_id": client_id}
+    if front:
+        body["front"] = True   # 插到 ComfyUI 队列最前（正在跑的那张之后）
+    r = net.post_json(base + "/prompt", body, timeout=30)
     if r.get("error"):
         raise RuntimeError(translate(str(r.get("error")) + " " + str(r.get("node_errors", "")))[0])
     pid = r.get("prompt_id")
@@ -262,6 +265,11 @@ def cancel(base, pid):
         net.post_json(base + "/interrupt", {"prompt_id": pid}, timeout=10)
     elif pid in pend:
         net.post_json(base + "/queue", {"delete": [pid]}, timeout=10)
+
+
+def withdraw(base, pids):
+    """从 ComfyUI 队列里删掉还没开跑的任务（正在跑的不受影响）"""
+    net.post_json(base + "/queue", {"delete": list(pids)}, timeout=10)
 
 
 def result(rec):

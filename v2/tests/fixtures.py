@@ -144,7 +144,10 @@ class FakeComfy:
                 if self.path == "/prompt":
                     pid = uuid.uuid4().hex
                     fake.prompts[pid] = d["prompt"]
-                    fake.pending.append(pid)
+                    if d.get("front") and fake.pending:   # 插到正在跑的那张后面
+                        fake.pending.insert(1, pid)
+                    else:
+                        fake.pending.append(pid)
                     return self._j({"prompt_id": pid})
                 if self.path == "/queue":
                     for p in d.get("delete", []):
