@@ -160,7 +160,7 @@ function renderCast(){
   $('castList').innerHTML = cast.map((r,i)=>{
     const c = S.byId[r.cid]; if(!c) return '';
     const oc = (c.outfit_cards||{})[r.outfit]||{};
-    const st = oc.key ? `<span class="badge g">形象卡关键格 ✓</span>` : oc.done ? `<span class="badge y">形象卡 ${oc.done}/8</span>` : `<span class="badge">无形象卡</span>`;
+    const st = c.std_url ? `<span class="badge g">标准脸 ✓</span>` : `<span class="badge">还没定标准脸</span>`;
     return `<div class="cast">
       ${(c.std_url||c.mother_url)?`<img src="${c.std_url||c.mother_url}" style="object-position:50% 10%" data-zoom="cast">`:`<div class="noimg">无图</div>`}
       <div class="sels">
@@ -292,7 +292,7 @@ function renderEp(){
       ${who.map(cid=>{ const c=S.byId[cid]; if(!c) return ''; const st=e.cast_status[cid]; const oid = e.outfits[cid]||st.outfit;
         return `<div class="r"><span style="width:60px;font-weight:600">${esc(c.name)}</span>
           <select data-epout="${cid}">${c.outfits.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(oid)?'selected':''}>${esc(outfitLabel(o))}</option>`).join('')}</select>
-          ${st.key?'<span class="badge g">形象卡关键格 ✓</span>':`<span class="badge y">这套还没有形象卡关键格</span><button class="alt sm" data-key="${cid}" data-o="${esc(oid)}">先出关键 2 格</button><a href="#" class="hint" style="margin:0;color:var(--accent)" data-open="${cid}" data-o="${esc(oid)}">打开形象卡</a>`}</div>`; }).join('') || '<div class="hint">镜头里还没有角色</div>'}
+          ${c.std_url?`<span class="badge g">标准脸 ✓</span>`:`<span class="badge">还没定标准脸</span><span class="hint" style="margin:0">挑到满意的图后，在图的详情里「设为标准脸」</span>`}<a href="#" class="hint" style="margin:0;color:var(--accent)" data-open="${cid}" data-o="${esc(oid)}">形象卡</a></div>`; }).join('') || '<div class="hint">镜头里还没有角色</div>'}
     </div>
     <div id="shotList">${e.shots.map((s,i)=> i===editing ? shotEditor(s,i) : shotCard(s,i)).join('')}</div>
     <button class="alt" id="addShot">＋ 在末尾加一镜</button>`;
@@ -488,13 +488,15 @@ function renderCharDetail(){
   const refs = c.refs.map(r=>`<div class="r ${r.role==='mother'?'m':''}"><img src="/img/lib/${esc(r.file)}" data-zoom="refs" data-title="${esc(c.name)} · ${ROLE[r.role]||r.role}"><div>${ROLE[r.role]||r.role}</div>
      <select data-ref="${esc(r.file)}" style="padding:1px 2px;font-size:10px"><option value="">改为…</option><option value="mother">母图</option><option value="std">标准脸</option><option value="face">脸部截图</option><option value="ref">参考</option><option value="void">作废</option></select></div>`).join('');
   const rows = c.outfits.map(o=>{ const oc=(c.outfit_cards||{})[o.id]||{};
-    return `<tr><td>${esc(/^\d+$/.test(o.id)?o.id:'—')}</td><td>${esc(o.zh)}<div class="ol mono">${esc((o.line||'').slice(0,140))}${(o.line||'').length>140?'…':''}</div>${(o.variants||[]).map(v=>`<div class="ol">变体：${esc(v.name)}</div>`).join('')}</td>
+    const used = ((c.usage||{}).outfits||{})[String(o.id)]||[];
+    return `<tr><td>${esc(/^\d+$/.test(o.id)?o.id:'—')}</td><td>${esc(o.zh)}${used.length?` <span class="badge b" title="${esc(used.join('、'))}">${esc(used.length>2?used.slice(0,2).join('、')+' 等 '+used.length+' 话':used.join('、'))}用到</span>`:''}<div class="ol mono">${esc((o.line||'').slice(0,140))}${(o.line||'').length>140?'…':''}</div>${(o.variants||[]).map(v=>`<div class="ol">变体：${esc(v.name)}</div>`).join('')}</td>
       <td style="white-space:nowrap"><label style="display:flex;gap:4px;align-items:center;margin:0;color:var(--ink);font-size:12px"><input type="checkbox" data-adult="${esc(o.id)}" ${o.adult_only?'checked':''}> 性感</label>${o.child_banned?'<span class="badge r">孩子同框禁用</span>':''}</td>
       <td>${o.neg_required.length?`<span class="badge r" title="${esc(o.neg_required.join(', '))}">必加 ${o.neg_required.length}</span> `:''}${o.neg_suggested.length?`<span class="badge y" title="${esc(o.neg_suggested.join(', '))}">建议 ${o.neg_suggested.length}</span>`:''}</td>
       <td style="white-space:nowrap">${oc.key?'<span class="badge g">关键格 ✓</span>':oc.done?`<span class="badge y">${oc.done}/8</span>`:'<span class="badge">未生成</span>'} <button class="alt sm" data-oc="${esc(o.id)}">形象卡</button></td></tr>`; }).join('');
   $('charDetail').innerHTML = `<div class="card">
       <h2>${esc(c.name)} <span class="hint" style="margin:0">id: ${esc(c.id)}</span>${c.project?'':`<span style="margin-left:auto"><button class="act" style="padding:5px 14px;font-size:13px" id="assignBtn">移入「${esc(W().name)}」</button></span>`}</h2>
       ${c.project?'':'<div class="info" style="margin:-4px 0 12px">这个角色还不属于任何作品，移入后才能在出图里选到。</div>'}
+      ${c.project?`<div class="hint" style="margin:-4px 0 10px">出场篇章：${(c.usage?.chapters||[]).length?esc(c.usage.chapters.join('、')):'分镜里还没有出现'}</div>`:''}
       <div class="two"><div>
           ${c.mother_url?`<img src="${c.mother_url}" data-zoom="mother" data-title="${esc(c.name)} · 母图">`:'<div class="ref"><div class="ph" style="width:100%;height:260px">还没有母图</div></div>'}
           <div class="row" style="margin-top:8px;gap:6px"><button class="alt sm" id="upRef">上传参考图</button><button class="alt sm" id="pickOut">从 ComfyUI 输出选</button>${c.mother_url?'<button class="alt sm" id="faceCrop">从母图截取脸部…</button>':''}<input type="file" id="refFile" accept="image/*" style="display:none"></div>
@@ -704,10 +706,11 @@ function fillGallerySelects(){
 }
 ['gChar','gChap','gMachine'].forEach(id=>$(id).onchange=loadGallery);
 let galItems = [];
+$('gEp').oninput = debounce(()=>loadGallery(), 300);
 async function loadGallery(){
   if(!S.work) return;
   const ms = new Set(S.jobs.map(j=>j.machine)); $('gMachine').innerHTML = '<option value="">两台机器</option>'+[...ms].map(m=>`<option ${m===$('gMachine').value?'selected':''}>${esc(m)}</option>`).join('');
-  const r = await api(`/api/gallery?work=${enc(S.work)}&chap=${enc($('gChap').value)}&char=${enc($('gChar').value)}&st=${gf}&machine=${enc($('gMachine').value)}`);
+  const r = await api(`/api/gallery?work=${enc(S.work)}&chap=${enc($('gChap').value)}&char=${enc($('gChar').value)}&st=${gf}&machine=${enc($('gMachine').value)}&ep=${enc(pad2($('gEp').value))}`);
   galItems = r.items;
   $('gal').innerHTML = r.items.map(j=>`<div class="gi ${j.pick==='rej'?'rej':''}" data-j="${j.id}">${j.img&&j.has_file?`<img src="${j.img}" loading="lazy">`:'<div style="height:230px;display:flex;align-items:center;justify-content:center;background:#eee4d6;color:var(--muted);font-size:12px">图在另一台电脑</div>'}
     <span class="pk">${j.pick==='pick'?'<span class="badge g">选用</span>':j.pick==='rej'?'<span class="badge r">淘汰</span>':''}</span>
@@ -851,8 +854,11 @@ async function loadSettings(){
       ${F('','ollama.warm',{check:'启动后预热模型'})}${F('保持在内存（分钟）','ollama.keep_alive_min',{w:100})}
       ${F('停止方式','ollama.stop_mode',{select:[['quit_app','先卸载模型，再退出 Ollama 应用'],['unload','只卸载模型，不关 Ollama（占内存很少）'],['kill','先卸载模型，再结束工作台启动的进程'],['custom','先卸载模型，再运行自定义停止命令']]})}${F('停止命令','ollama.stop_cmd')}</div>
     <div class="card" id="s-sync"><h2>GitHub 同步 <span class="badge ${S.state.sync.ok?'g':'k'}">${S.state.sync.ok?'仓库已就绪':esc(S.state.sync.error||'')}</span></h2>
-      ${F('远程仓库','sync.remote',{hint:'例如 git@github.com:你的账号/workbench.git。仓库和登录凭证需要你自己在 GitHub 上建好。'})}${F('分支','sync.branch',{w:160})}
+      ${F('远程仓库','sync.remote',{hint:'例如 git@github.com:你的账号/workbench.git。仓库和登录凭证需要你自己在 GitHub 上建好。'})}${F('分支','sync.branch',{w:160, hint:'留空 = 用当前分支'+(S.state.sync.branch?'（现在是 '+esc(S.state.sync.branch)+'）':'')})}
       <div class="kvrow"><label></label><div><button class="alt sm" id="gitInit">初始化本地仓库并设置远程</button> <span class="hint" id="gitInfo">${S.state.sync.ok?`library/ 目前 ${S.state.sync.size_mb} MB${S.state.sync.size_mb>500?'，偏大，考虑 Git LFS':''}`:''}</span></div></div></div>
+    ${S.state.system==='win'?`<div class="card" id="s-legacy"><h2>旧版任务记录</h2>
+      <div class="hint">把旧工作台（Windows 版）的 <code>jobs.json</code> 并进这台电脑的记录（<code>jobs/${esc(S.state.machine)}.json</code>）。只做一次；重复导入会跳过已有的。没跑完的旧任务标为「已丢失」。</div>
+      <div class="row" style="gap:6px;align-items:center"><input type="text" id="legacyPath" placeholder="例如 D:\\AI\\工作台\\jobs.json" style="flex:1"><button class="alt sm" id="legacyGo">导入</button></div></div>`:''}
     <div class="card" id="s-dirs"><h2>文件库目录</h2>${F('可浏览的本机目录','browse_dirs',{area:1,h:70,hint:'「文件库 → 浏览本机目录…」能看到的地方，每行一个。'})}</div>
     <div class="card" id="s-notify"><h2>完成提醒</h2><div class="radio">
       ${F('','notify.system',{check:'出图 / 形象卡 / 分镜完成时弹系统通知'})}<div><button class="alt sm" id="askNotify">允许浏览器通知</button></div>
@@ -876,6 +882,7 @@ $('setForm').addEventListener('click', async e=>{
   if(t.dataset.wfd){ const p = $('setForm').querySelector(`[data-cfg="comfyui.tiers.${t.dataset.wfd}.workflow"]`).value; const d = await act(()=>api('/api/workflows/detect', {path:p}));
     $('wfInfo').innerHTML = `<b>${esc(t.dataset.wfd)}</b>：正面词 ✓ · 负面词 ${d.negative?'✓':'✗（'+esc(d.negative_why)+'）'} · 参考图 ${d.refs?'✓ 最多 '+d.max_refs+' 张':'✗'} · 尺寸 ${d.size?'✓':'✗'} · 种子 ${d.seed?'✓':'✗'}${d.warnings.length?' · ⚠ '+esc(d.warnings.join('；')):''}`; return; }
   if(t.id==='wfImportBtn'){ const r = await act(()=>api('/api/workflows/import', {path:$('wfImport').value}), '已导入'); await loadSettings(); $('wfInfo').textContent = '已导入 '+r.path; return; }
+  if(t.id==='legacyGo'){ const r = await act(()=>api('/api/migrate/legacy_jobs', {path:$('legacyPath').value.trim()})); if(r) toast(`找到 ${r.found} 条，新增 ${r.added} 条`, 4000); return; }
   if(t.id==='gitInit'){ await api('/api/config', {config:collectCfg()}); const r = await act(()=>api('/api/sync/init', {remote:$('setForm').querySelector('[data-cfg="sync.remote"]').value})); toast(r.log||'已初始化', 4000); await pollState(); return loadSettings(); }
   if(t.id==='askNotify'){ try{ const p = await Notification.requestPermission(); toast(p==='granted'?'已允许系统通知':'浏览器没有允许通知'); }catch(err){ toast('这个浏览器不支持系统通知'); } }
 });
@@ -893,7 +900,7 @@ async function openWizard(k){
     <label style="margin-top:10px">远程仓库地址（可以先空着）</label><input type="text" id="wzRemote" class="mono-in" placeholder="git@github.com:你的账号/workbench.git"><div class="hint">GitHub 上的仓库和登录凭证需要你先自己建好。</div>`;
   if(k===2){ const p = await api('/api/migrate/plan'); body = `<p>在 <code>~/Documents/comic/</code> 找到这些，建议这样归位（<b>只复制，原文件不动</b>）：</p><table><tr><th>文件</th><th>放到</th></tr>${p.items.map(i=>`<tr><td style="font-size:12px">${esc(i.src.replace(/^.*\/comic\//,''))}</td><td>${esc(i.to)}</td></tr>`).join('')||'<tr><td colspan="2">没找到</td></tr>'}</table>
     <label style="display:flex;gap:6px;margin-top:10px;color:var(--ink);font-size:13px"><input type="checkbox" id="wzChars" checked> 同时从角色文档导入角色库，并把各篇章的 storyboard.md 导入成分镜</label>`; }
-  if(k===3) body = `<div class="ok">✓ 都准备好了。</div><p>建议下一步：去「角色库」给主角指定母图（「从 ComfyUI 输出选」），再在「分镜」里打开一话，按「本话服装」出关键格。</p>`;
+  if(k===3) body = `<div class="ok">✓ 都准备好了。</div><p>建议下一步：在「分镜」里打开一话，设好「本话服装」，每镜点「出图」。挑到满意的图，在详情里「设为标准脸」，以后出图时会推荐它的种子。</p>`;
   modal(`<h2>首次使用向导</h2><div class="wz-steps">${steps.map((s,i)=>`<span class="${i===k?'on':i<k?'done':''}">${i+1}. ${s}</span>`).join('')}</div>${body}<div id="wzLog"></div>
     <div class="row" style="justify-content:space-between;margin-top:16px"><button class="alt" id="wzBack">${k?'上一步':'以后再说'}</button><button class="act" id="wzNext">${k<3?'下一步':'开始使用'}</button></div>`);
   $('wzBack').onclick = ()=> k ? openWizard(k-1) : closeModal();
@@ -913,10 +920,11 @@ async function openWizard(k){
 /* ================================================================ 使用说明 */
 $('helpBtn').onclick = ()=>modal(`<h2>使用说明</h2><ol style="padding-left:18px;font-size:13px">
   <li><b>第一次用</b>：「⚙ 本机设置 → 首次使用向导」，会把 ~/Documents/comic 里的文件和角色文档导进来。</li>
-  <li><b>准备角色</b>：在「角色库」给角色指定母图（可以从 ComfyUI 输出里选），再为常用服装出形象卡关键格（半身大像 + 全身正面）。</li>
+  <li><b>准备角色</b>：在「角色库」核对身份段和衣橱——出图默认<b>不带参考图</b>，长相全靠身份段文字。挑到满意的图后「设为标准脸」，工作台会记住它的种子供下次参考。形象卡用来人眼核对造型，不是必需的。</li>
   <li><b>写分镜</b>：在「分镜」贴原文或选文件生成；工作台按称呼识别出场角色。需要先启动分镜模型。</li>
   <li><b>出图</b>：在分镜里设好「本话服装」，每镜点「出图」，候选图直接出现在镜头卡片里；点候选图进入对比，按 1 选用。</li>
   <li><b>同步</b>：右上角「同步」把角色库、形象卡、分镜、选用图推到 GitHub，另一台电脑同步后就能看到。</li></ol>
+  <h3>安装和配置</h3><div class="hint">Mac / Windows 怎么装、本机设置怎么填、Windows 怎么导入工作流，见工作台目录下的 <code>README.md</code>。</div>
   <h3>出图红线</h3><div class="block">孩子（诗诗）同框时，所有人只能穿日常服装，工作台会直接拦截。</div>`);
 
 /* ================================================================ 启动 */

@@ -155,18 +155,6 @@ def add_ref(cid, src_path, role="ref", note=""):
     return get_char(cid)
 
 
-def remember_seed(cid, job):
-    """选用一张图时记下它的种子，下次出这个角色时推荐（最近的在前，最多 5 个）"""
-    c = get_char(cid)
-    if not c or not job.get("seed"):
-        return
-    oid = next((str(r.get("outfit") or "") for r in job.get("cast", []) if r.get("cid") == cid), "")
-    seeds = [s for s in c.get("seeds", []) if s.get("seed") != job["seed"]]
-    seeds.insert(0, {"seed": job["seed"], "job": job["id"], "tier": job.get("tier", ""), "outfit": oid})
-    c["seeds"] = seeds[:5]
-    save_char(c)
-
-
 PENDING = os.path.join(store.LIB, "_pending_refs.json")
 
 

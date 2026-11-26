@@ -15,15 +15,27 @@ def _git(*args, timeout=120):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
+def in_repo():
+    """工作台目录本身或它的上层是不是 git 仓库（工作台可以放在大仓库的子目录里，比如 comic-workbench/v2）"""
+    code, _ = _git("rev-parse", "--show-toplevel")
+    return code == 0
+
+
+def branch():
+    """配置里写了分支就用它，没写就用当前分支"""
+    b = (config.load().get("sync", {}) or {}).get("branch") or ""
+    return b or _git("branch", "--show-current")[1] or "main"
+
+
 def status():
     if not shutil.which("git"):
         return {"ok": False, "error": "这台电脑没装 git"}
-    if not os.path.isdir(store.path(".git")):
+    if not in_repo():
         return {"ok": False, "error": "工作台目录还不是 git 仓库，先走「首次使用向导」"}
     code, out = _git("status", "--porcelain", "--", *TRACKED)
     pending = [l for l in out.splitlines() if l.strip()]
     _, remote = _git("remote", "get-url", "origin")
-    return {"ok": True, "pending": len(pending), "remote": remote if "fatal" not in remote else "",
+    return {"ok": True, "pending": len(pending), "remote": remote if "fatal" not in remote else "", "branch": branch(),
             "size_mb": round(_size(store.LIB) / 2 ** 20, 1)}
 
 
@@ -40,7 +52,7 @@ def _size(d):
 
 def run():
     cfg = config.load()
-    branch = cfg.get("sync", {}).get("branch") or "main"
+    br = branch()
     log = []
 
     def step(*args):
@@ -58,14 +70,14 @@ def run():
     # 先提交本机改动，再 rebase 拉取，最后推
     step("add", "--", *TRACKED)
     code, out = step("commit", "-m", "工作台同步 %s %s" % (cfg["machine"], time.strftime("%Y-%m-%d %H:%M")))
-    code, out = step("pull", "--rebase", "origin", branch)
+    code, out = step("pull", "--rebase", "--autostash", "origin", br)
     if code != 0:
         if "CONFLICT" in out or "conflict" in out:
             step("rebase", "--abort")
             return {"ok": False, "log": "\n".join(log) + "\n\n✗ 两台电脑改了同一个文件，自动合并失败，已撤回这次拉取。请在终端里处理冲突。"}
         if "couldn't find remote ref" not in out:
             return {"ok": False, "log": "\n".join(log)}
-    code, out = step("push", "-u", "origin", branch)
+    code, out = step("push", "-u", "origin", br)
     ok = code == 0
     return {"ok": ok, "log": "\n".join(log) + ("\n✓ 同步完成" if ok else "")}
 
@@ -73,7 +85,7 @@ def run():
 def init(remote=""):
     """首次：git init（若没有），写 .gitignore，配置远程"""
     log = []
-    if not os.path.isdir(store.path(".git")):
+    if not in_repo():
         log.append(_git("init", "-b", "main")[1])
     gi = store.path(".gitignore")
     if not os.path.exists(gi):
@@ -88,8 +100,8 @@ def init(remote=""):
 def clone_into_existing(remote):
     """第二台电脑：在现有目录上拉取远程内容"""
     log = [init(remote)]
-    branch = config.load().get("sync", {}).get("branch") or "main"
+    br = branch()
     log.append(_git("fetch", "origin")[1])
-    code, out = _git("checkout", "-B", branch, "origin/" + branch)
+    code, out = _git("checkout", "-B", br, "origin/" + br)
     log.append(out)
     return {"ok": code == 0, "log": "\n".join(l for l in log if l)}

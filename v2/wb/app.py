@@ -158,8 +158,10 @@ def api_chars(q, b):
     wid = q.get("work")
     chars = library.list_characters(wid) if wid else library.list_characters()
     out = []
+    use = storyboard.usage(wid) if wid else {}
     for c in chars:
         c = dict(c)
+        c["usage"] = use.get(c["id"], {"chapters": [], "outfits": {}})
         m = library.mother(c)
         c["mother_url"] = "/img/lib/" + store.rel(m) if m else None
         sf = prompting.std_face(c)
@@ -488,6 +490,8 @@ def api_gallery(q, b):
         items = [j for j in items if j.get("pick", "none") == q["st"]]
     if q.get("machine"):
         items = [j for j in items if j.get("machine") == q["machine"]]
+    if q.get("ep"):
+        items = [j for j in items if j.get("ep") == q["ep"]]
     items.sort(key=lambda j: j.get("completed") or 0, reverse=True)
     return {"items": [job_view(j) for j in items[:400]]}
 
@@ -574,6 +578,17 @@ def api_sync_init(q, b):
 @route("GET", "/api/migrate/plan")
 def api_mig_plan(q, b):
     return {"items": [{"src": s, "to": t} for s, t, _ in migrate.plan()]}
+
+
+@route("POST", "/api/migrate/legacy_jobs")
+def api_migrate_legacy_jobs(q, b):
+    if config.system() == "mac":
+        raise HttpError(400, "Mac 上的旧 jobs.json 是从 Windows 拷来的，按约定不迁移")
+    path = config.expand(b.get("path") or "")
+    if not os.path.isfile(path):
+        raise HttpError(400, "找不到文件：%s" % path)
+    recs = migrate.legacy_jobs(path, jobs.machine())
+    return {"found": len(recs), "added": jobs.import_records(recs)}
 
 
 @route("POST", "/api/migrate/run")

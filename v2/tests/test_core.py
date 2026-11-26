@@ -5,7 +5,7 @@ import shutil
 import unittest
 
 import fixtures as fx
-from wb import actions, comfy, config, jobs, layout, library, picks, prompting, storyboard, store
+from wb import actions, comfy, config, jobs, layout, library, migrate, picks, prompting, storyboard, store
 
 ROOT = fx.ROOT
 SRC = os.path.join(ROOT, "docs_src")
@@ -262,11 +262,45 @@ class TestPendingRefs(unittest.TestCase):
         self.assertEqual(len(store.read_json(library.PENDING)), 1)          # 没找到角色的留着
 
 
+class TestDesignGaps(unittest.TestCase):
+    def test_usage_from_storyboards(self):
+        e = storyboard.create("yanyu", "rent-500", "07", "", [storyboard.new_shot(zh="a", who=["xurong"])])
+        e["outfits"] = {"xurong": "home"}
+        storyboard.save("yanyu", "rent-500", e)
+        u = storyboard.usage("yanyu")["xurong"]
+        self.assertIn("home", u["outfits"])
+        self.assertTrue(any("第07话" in t for t in u["outfits"]["home"]))
+        self.assertTrue(u["chapters"])
+
+    def test_pose_ref_copied_on_pick(self):
+        b64 = "data:image/png;base64," + __import__("base64").b64encode(fx.tiny_png()).decode()
+        ids = actions.generate_role({"work": "yanyu", "chap": "rent-500", "cast": [{"cid": "liuyu", "outfit": "30"}],
+                                     "en": "Close-up.", "pose": True, "pose_b64": b64, "pose_name": "pose.png", "n": 1})
+        drain()
+        picks.set_state(ids[0], "pick")
+        refs = jobs.get(ids[0])["refs"]
+        self.assertTrue(refs and all(r.startswith("library/refs/") for r in refs))
+        self.assertTrue(os.path.exists(store.absr(refs[0])))
+
+    def test_legacy_windows_jobs(self):
+        p = os.path.join(ROOT, "old_jobs.json")
+        store.write_json(p, {"job0001": {"status": "success", "input": "许蓉\n外形", "full_prompt": "style 许蓉",
+                                         "images": [{"filename": "WB__00003_.png", "subfolder": ""}], "started": 100},
+                             "job0002": {"status": "interrupted", "input": "x", "images": []}})
+        recs = migrate.legacy_jobs(p, "win")
+        self.assertEqual([r["id"] for r in recs], ["win-job0001", "win-job0002"])
+        self.assertEqual((recs[0]["status"], recs[1]["status"]), ("success", "lost"))
+        self.assertEqual(recs[0]["label"], "许蓉")
+        self.assertEqual(jobs.import_records(recs), 2)
+        self.assertEqual(jobs.import_records(recs), 0)                     # 重复导入跳过
+
+
 class TestQueueEndToEnd(unittest.TestCase):
     def test_shot_generate_pick_and_switch(self):
         mother("xurong", outfit="15")
         e = storyboard.create("yanyu", "rent-500", "09", "测试", [storyboard.new_shot(zh="她回头", en="Close-up.", who=["xurong"])])
         sid = e["shots"][0]["id"]
+        up0 = len(FAKE.uploads)
         ids = actions.generate_role(actions.shot_request("yanyu", "rent-500", "09", sid, n=2))
         self.assertEqual(len(ids), 2)
         jobs.tick()
@@ -276,9 +310,9 @@ class TestQueueEndToEnd(unittest.TestCase):
         a, b = (jobs.get(i) for i in ids)
         self.assertEqual((a["status"], b["status"]), ("success", "success"))
         self.assertTrue(os.path.exists(jobs.image_path(a)))
-        self.assertEqual(FAKE.uploads, [])                 # 默认不带参考图
+        self.assertEqual(len(FAKE.uploads), up0)           # 默认不带参考图
         picks.set_state(a["id"], "pick")
-        self.assertEqual(library.get_char("xurong")["seeds"][0]["seed"], a["seed"])   # 记下种子
+        self.assertNotIn("seeds", library.get_char("xurong"))                        # 不写角色文件（防同步冲突）
         hints = actions.seed_hints([{"cid": "xurong"}])
         self.assertEqual(hints[0]["seed"], a["seed"])
         ids2 = actions.generate_role(dict(actions.shot_request("yanyu", "rent-500", "09", sid, n=2), seed=a["seed"]))

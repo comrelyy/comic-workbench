@@ -42,7 +42,7 @@
   },
   "sync": {
    "remote": "",
-   "branch": "main"
+   "branch": ""
   },
   "browse_dirs": [
    "~/Documents/comic",
@@ -89,7 +89,7 @@
   },
   "sync": {
    "remote": "",
-   "branch": "main"
+   "branch": ""
   },
   "browse_dirs": [
    "D:\\AI",

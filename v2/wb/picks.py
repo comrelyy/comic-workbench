@@ -3,6 +3,7 @@
 一镜只能选用一张：选新的，旧的自动取消（并删掉仓库里的那份拷贝，原图仍在 ComfyUI 输出目录）。"""
 import os
 import shutil
+import time
 
 from . import jobs, library, storyboard, store
 
@@ -58,9 +59,8 @@ def set_state(jid, st):
                     pass
         dst = _dest(j, src)
         shutil.copy2(src, dst)
-        for r in j.get("cast", []):
-            library.remember_seed(r.get("cid"), j)
-        return jobs.update(jid, pick="pick", picked_path=store.rel(dst))
+        _keep_refs(j)
+        return jobs.update(jid, pick="pick", picked_path=store.rel(dst), picked_at=time.time())
     # 淘汰 / 撤销
     path = _unpick_file(j) if j.get("pick") == "pick" else j.get("picked_path")
     if j.get("shot") and j.get("pick") == "pick":
@@ -74,6 +74,22 @@ def set_state(jid, st):
             except KeyError:
                 pass
     return jobs.update(jid, pick=st, picked_path=path)
+
+
+def _keep_refs(j):
+    """选用时把本机临时目录里的参考图（姿势/场景图）复制进 library/refs/，另一台电脑同步后也能看到"""
+    refs, changed = [], False
+    for r in j.get("refs", []):
+        p = jobs._local_ref(r)
+        if p and os.path.exists(p) and not store.rel(p).startswith("library/"):
+            d = os.path.join(store.LIB, "refs")
+            os.makedirs(d, exist_ok=True)
+            dst = store.unique_path(os.path.join(d, "%s_%s" % (j["id"], os.path.basename(p))))
+            shutil.copy2(p, dst)
+            r, changed = store.rel(dst), True
+        refs.append(r)
+    if changed:
+        jobs.update(j["id"], refs=refs)
 
 
 def set_archive(jid, ep, shot_no):

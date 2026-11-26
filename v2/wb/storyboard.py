@@ -35,6 +35,25 @@ def list_eps(wid, chap):
     return out
 
 
+def usage(wid):
+    """按分镜统计：{cid: {"chapters": [篇章名], "outfits": {服装id: ["篇章名 第N话"]}}}"""
+    work = library.get_work(wid) or {}
+    out = {}
+    for ch in work.get("chapters", []):
+        for ep in list_eps(wid, ch["id"]):
+            e = get(wid, ch["id"], ep["no"])
+            for s in e.get("shots", []):
+                for cid in s.get("who", []):
+                    u = out.setdefault(cid, {"chapters": [], "outfits": {}})
+                    if ch["name"] not in u["chapters"]:
+                        u["chapters"].append(ch["name"])
+                    tag = "%s 第%s话" % (ch["name"], e["no"])
+                    eps = u["outfits"].setdefault(outfit_for(e, s, cid), [])
+                    if tag not in eps:
+                        eps.append(tag)
+    return out
+
+
 def get(wid, chap, ep):
     return store.read_json(_p(wid, chap, ep))
 

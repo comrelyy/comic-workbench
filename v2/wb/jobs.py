@@ -90,6 +90,18 @@ def add(job):
     return job
 
 
+def import_records(records):
+    """把旧版记录并进本机记录（id 已存在的跳过）-> 新增条数"""
+    n = 0
+    with _lock:
+        for r in records:
+            if r["id"] not in _jobs:
+                _jobs[r["id"]] = r
+                n += 1
+        save()
+    return n
+
+
 def get(jid):
     with _lock:
         if jid in _jobs:

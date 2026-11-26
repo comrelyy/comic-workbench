@@ -137,12 +137,16 @@ def _int(v):
 
 
 def seed_hints(cast):
-    """选用过的图的种子，按角色给出最近一个（同种子+相近构图，脸更可能接近）"""
+    """每个出场角色最近一张选用图的种子（同种子+相近构图，脸更可能接近）。
+    从任务记录里算，不写进角色文件——两台电脑各写各的 jobs/<机器>.json，同步不会冲突。"""
+    picked = sorted((j for j in jobs.all_jobs() if j.get("pick") == "pick" and j.get("seed") and j.get("kind") == "image"),
+                    key=lambda j: j.get("picked_at") or j.get("completed") or 0, reverse=True)
     out = []
     for r in cast:
         c = library.get_char(r.get("cid"))
-        if c and c.get("seeds"):
-            out.append(dict(c["seeds"][0], cid=c["id"], name=c["name"]))
+        j = next((j for j in picked if any(x.get("cid") == r.get("cid") for x in j.get("cast", []))), None) if c else None
+        if j:
+            out.append({"cid": c["id"], "name": c["name"], "seed": j["seed"], "job": j["id"], "tier": j.get("tier", "")})
     return out
 
 

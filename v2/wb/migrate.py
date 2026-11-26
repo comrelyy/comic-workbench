@@ -87,3 +87,33 @@ def run(base=COMIC, import_chars=True):
     for name in library.apply_pending():
         log.append("%s：挂上预先放好的标准脸" % name)
     return log
+
+
+def legacy_jobs(path, machine):
+    """旧版工作台（Windows）的 jobs.json -> 新格式记录：id 加机器前缀，未完成的标为已丢失。
+    只在 Windows 上用；Mac 上那份是从 Windows 拷来的，按约定不迁移。"""
+    old = store.read_json(path)
+    if not isinstance(old, dict):
+        raise ValueError("读不了这个文件，或者不是旧版工作台的 jobs.json")
+    out = []
+    for oid, j in sorted(old.items()):
+        if not isinstance(j, dict):
+            continue
+        st = j.get("status")
+        text = j.get("input") or ""
+        rec = {"id": "%s-%s" % (machine, oid), "machine": machine, "kind": "free", "legacy": True,
+               "label": (text.strip().splitlines() or ["旧版任务"])[0][:40], "zh": text,
+               "positive": j.get("full_prompt") or text, "negative": j.get("negative") or "",
+               "images": [{"filename": i["filename"], "subfolder": i.get("subfolder") or ""}
+                          for i in j.get("images") or [] if i.get("filename")],
+               "seed": j.get("seed"), "pick": "none", "work": "", "chap": "", "ep": "",
+               "created": j.get("started") or 0, "started": j.get("started"), "completed": j.get("started"),
+               "order": j.get("started") or 0}
+        if st == "success" and rec["images"]:
+            rec["status"] = "success"
+        elif st == "error":
+            rec.update(status="error", error=str(j.get("error") or "旧版记录：出错"))
+        else:
+            rec.update(status="lost", error="旧版工作台里没跑完的任务")
+        out.append(rec)
+    return out
