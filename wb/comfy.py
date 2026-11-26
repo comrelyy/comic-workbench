@@ -17,7 +17,10 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _MODES = {
     "full": {"steps": 40, "cfg": 5.0, "sampler_name": "er_sde"},
     "lora8": {"steps": 8, "cfg": 1.0, "sampler_name": "euler"},
+    # official Qwen-Image-2.1-Turbo: fixed 8-step sigma schedule, no LoRA, ignores a steps override
+    "turbo": {"steps": 8, "cfg": 1.0, "sampler_name": "euler"},
 }
+TURBO_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
 
 
 class ComfyError(Exception):
@@ -55,6 +58,20 @@ def build_graph(prompt, negative, width, height, count, seed, mode, ref_name, pr
                     "inputs": {"model": ["451", 0], "strength_model": 1.0,
                                "lora_name": "p_q_image_2.1_8_steps_v0.1_comfyui_bf16.safetensors"}}
         g["480"]["inputs"]["model"] = ["486", 0]
+    if mode == "turbo":  # KSampler with 8 "simple" steps does not reproduce the official schedule
+        g["451"]["inputs"]["unet_name"] = "qwen-image-2.1-turbo-Q8_0.gguf"
+        del g["458"]
+        g.update({
+            "484": {"class_type": "ManualSigmas", "inputs": {"sigmas": TURBO_SIGMAS}},
+            "487": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": s["sampler_name"]}},
+            "488": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
+            "489": {"class_type": "CFGGuider", "inputs": {"model": ["480", 0], "positive": ["452", 0],
+                                                          "negative": ["452", 1], "cfg": s["cfg"]}},
+            "490": {"class_type": "SamplerCustomAdvanced",
+                    "inputs": {"noise": ["488", 0], "guider": ["489", 0], "sampler": ["487", 0],
+                               "sigmas": ["484", 0], "latent_image": ["456", 0]}},
+        })
+        g["457"]["inputs"]["samples"] = ["490", 0]
     if ref_name:
         g["470"] = {"class_type": "LoadImage", "inputs": {"image": ref_name}}
         g["452"]["inputs"]["images.image_1"] = ["470", 0]

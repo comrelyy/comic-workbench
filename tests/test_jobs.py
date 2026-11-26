@@ -185,6 +185,7 @@ def test_character_renders_never_overwrite(env):
 def test_page_steps_setting_passed_else_mode_default(env):
     j, _ = env
     st = store.load_chapter("ch")
+    st["defaults"]["mode"] = "full"
     st["pages"][0]["settings"]["steps"] = 12
     store.save_chapter(st)
     j.enqueue("ch", "page", 1)
@@ -317,9 +318,20 @@ def test_same_page_twice_uploads_distinct_names_and_composites(env):
     assert p3.name == "c1.png" and re.fullmatch(r"wb_ch_01-page-intro_[0-9a-f]{8}\.png", n3)
 
 
+def test_turbo_page_records_fixed_8_steps_despite_override(env):
+    j, _ = env
+    st = store.load_chapter("ch")
+    st["pages"][0]["settings"].update(mode="turbo", steps=30)
+    store.save_chapter(st)
+    job = j.enqueue("ch", "page", 1)
+    assert job["params"]["steps"] == 8
+    assert j.comfy.graphs[-1]["mode"] == "turbo"
+
+
 def test_version_and_render_entries_carry_render_params(env):
     j, _ = env
     st = store.load_chapter("ch")
+    st["defaults"]["mode"] = "full"
     prompt = "  第一行\n  'exact' 原样  \n"
     st["pages"][0]["prompt"] = prompt
     st["pages"][0]["settings"].update(negative=" blur ", mode="lora8", count=2)

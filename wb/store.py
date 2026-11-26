@@ -16,7 +16,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 DEFAULTS = {
     "width": 832, "height": 1472, "steps": 40, "cfg": 5.0,
     "sampler": "er_sde", "scheduler": "simple", "denoise": 1.0,
-    "seed": 20261121, "mode": "full", "count": 1,
+    "seed": 20261121, "mode": "turbo", "count": 1,
     "style": "", "negative": "",
 }
 

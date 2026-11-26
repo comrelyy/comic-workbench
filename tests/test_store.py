@@ -22,6 +22,7 @@ def test_create_and_load(root):
     df = st["defaults"]
     assert df["width"] == 832 and df["steps"] == 40
     assert df["seed"] == 20261121 and df["negative"] == ""
+    assert df["mode"] == "turbo"
 
 
 @pytest.mark.parametrize("slug", ["高烧夜", "A-b", "a--b"])

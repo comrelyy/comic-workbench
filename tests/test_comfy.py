@@ -32,6 +32,29 @@ def test_graph_lora8():
     assert g["452"]["inputs"]["negative_prompt"] == "N"
 
 
+def test_graph_turbo():
+    g = comfy.build_graph("P", "N", 832, 1472, 2, 7, "turbo", None, "x")
+    assert g["451"]["inputs"]["unet_name"] == "qwen-image-2.1-turbo-Q8_0.gguf"
+    assert "458" not in g and "486" not in g
+    assert g["480"]["inputs"]["model"] == ["451", 0]
+    assert g["484"]["inputs"]["sigmas"] == "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+    assert g["487"]["inputs"]["sampler_name"] == "euler"
+    assert g["488"]["inputs"]["noise_seed"] == 7
+    assert g["489"]["inputs"] == {"model": ["480", 0], "positive": ["452", 0], "negative": ["452", 1], "cfg": 1.0}
+    assert g["490"]["inputs"] == {"noise": ["488", 0], "guider": ["489", 0], "sampler": ["487", 0],
+                                  "sigmas": ["484", 0], "latent_image": ["456", 0]}
+    assert g["457"]["inputs"]["samples"] == ["490", 0]
+    assert g["456"]["inputs"]["batch_size"] == 2
+    assert g["452"]["inputs"]["negative_prompt"] == "N"
+
+
+def test_graph_turbo_ignores_steps_and_keeps_reference():
+    a = comfy.build_graph("P", "", 8, 8, 1, 1, "turbo", "ref.png", "x", steps=30)
+    assert a == comfy.build_graph("P", "", 8, 8, 1, 1, "turbo", "ref.png", "x")
+    assert a["452"]["inputs"]["images.image_1"] == ["470", 0]
+    assert comfy._MODES["turbo"]["steps"] == 8
+
+
 def test_graph_without_reference():
     g = comfy.build_graph("P", "", 832, 1472, 1, 1, "full", None, "x")
     assert "470" not in g

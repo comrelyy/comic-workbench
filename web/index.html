@@ -270,12 +270,15 @@ function charThumb(c, rel, label) {
   b.onclick = act(b, () => saveFresh(m => { m.characters.find(x => x.id === c.id).ref_image = rel; }));
   return b;
 }
+// turbo is the default; full/lora8 run the Omni model. Only full honours the negative prompt (CFG > 1).
+const modeOptions = () => [h("option", { value: "turbo" }, "turbo（清晰、8 步，默认）"), h("option", { value: "full" }, "Omni full（慢）"), h("option", { value: "lora8" }, "Omni lora8（8 步快档）")];
+const negIgnored = m => m !== "full";
 function renderChars() {
   const out = [];
-  const modeSel = h("select", { "data-role": "chapter-mode" }, h("option", { value: "full" }, "full（慢、质量高）"), h("option", { value: "lora8" }, "lora8（8 步快档）"));
+  const modeSel = h("select", { "data-role": "chapter-mode" }, ...modeOptions());
   modeSel.value = S.defaults.mode;
-  const modeNote = h("div", { class: "mute" }, S.defaults.mode === "lora8" ? "此档不吃负向提示词" : "");
-  modeSel.onchange = () => { S.defaults.mode = modeSel.value; modeNote.textContent = modeSel.value === "lora8" ? "此档不吃负向提示词" : ""; markDirty(); };
+  const modeNote = h("div", { class: "mute" }, negIgnored(S.defaults.mode) ? "此档不吃负向提示词" : "");
+  modeSel.onchange = () => { S.defaults.mode = modeSel.value; modeNote.textContent = negIgnored(modeSel.value) ? "此档不吃负向提示词" : ""; markDirty(); };
   const style = h("div", {}, h("label", { class: "lbl" }, "章节风格（分镜与提示词用）"), textField(S.defaults, "style", { placeholder: "如：韩漫彩色" }),
     h("label", { class: "lbl" }, "档位（角色设定图用；各页可在 ③ 单独改）"), modeSel, modeNote);
   const sb = button(S.pages.length ? "重新分镜（会替换角色与页）" : "用模型分镜", async () => {
@@ -367,13 +370,14 @@ function renderPages() {
   sizeSel.onchange = () => { if (sizeSel.value !== "x") { const s = SIZES[+sizeSel.value]; setting(p, "width", s[1]); setting(p, "height", s[2]); } };
   const numSet = (key, min) => { const i = h("input", { type: "number", min: min }); i.value = e[key]; i.oninput = () => { if (i.value !== "" && +i.value >= min) setting(p, key, +i.value); }; return i; };
   const own = p.settings || {};
-  const stepsIn = h("input", { type: "number", min: 1, placeholder: e.mode === "lora8" ? "默认 8" : "默认 40" });
+  const stepsIn = h("input", { type: "number", min: 1, placeholder: e.mode === "turbo" ? "固定 8 步" : e.mode === "lora8" ? "默认 8" : "默认 40" });
+  stepsIn.disabled = e.mode === "turbo";
   stepsIn.value = own.steps == null ? "" : own.steps;
   stepsIn.oninput = () => { if (stepsIn.value === "") { delete p.settings.steps; markDirty(); } else setting(p, "steps", +stepsIn.value); };
-  const mode = h("select", {}, h("option", { value: "full" }, "full（慢、质量高）"), h("option", { value: "lora8" }, "lora8（8 步快档）"));
+  const mode = h("select", {}, ...modeOptions());
   mode.value = e.mode;
   const neg = textField({ negative: e.negative }, "negative", { multi: true, rows: 2, set: v => setting(p, "negative", v) });
-  const negNote = h("div", { class: "mute" }, e.mode === "lora8" ? "此档不吃负向提示词" : "");
+  const negNote = h("div", { class: "mute" }, negIgnored(e.mode) ? "此档不吃负向提示词" : "");
   mode.onchange = () => { setting(p, "mode", mode.value); render(); };
   const seedNum = h("input", { type: "number" }); seedNum.value = e.seed == null ? "" : e.seed; seedNum.disabled = e.seed == null;
   seedNum.oninput = () => { if (seedNum.value !== "") setting(p, "seed", +seedNum.value); };

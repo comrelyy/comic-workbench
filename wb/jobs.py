@@ -59,6 +59,8 @@ class Jobs:
             stem = key
             prefix = f"wb_{slug}_{key}"
         steps = page.get("settings", {}).get("steps") if kind == "page" else None
+        if cfg["mode"] == "turbo":  # fixed schedule; record what actually ran
+            steps = None
         seed = cfg.get("seed")
         if seed is None:
             seed = random.randint(0, 2**32 - 1)
