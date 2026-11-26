@@ -406,7 +406,7 @@
 - 本机设置里配置档位 → 工作流模板，Mac 默认三档：
   - **full**：Omni 主模型 40 步 er_sde CFG 5（慢、质量高，负面词生效）
   - **lora8**：Omni + p_q 8 步 LoRA，CFG 1
-  - **turbo**：官方 Turbo Q8_0，不挂 LoRA，ManualSigmas（官方 9 个值）+ SamplerCustomAdvanced，CFG 1（清晰，非敏感内容）
+  - **turbo**：官方 Turbo Q8_0，不挂 LoRA，ManualSigmas（官方 9 个值）+ SamplerCustomAdvanced，CFG 1（清晰；Mac 本机默认档）
 - 档位决定顺序：出图时临时选的 → 本话 → 篇章默认 → 作品默认 → 本机默认。任务记录里存 `tier`，等待时间按档位分别估算。
 - 能力探测支持 `CFGGuider` / `RandomNoise`（SamplerCustomAdvanced 结构）。
 
