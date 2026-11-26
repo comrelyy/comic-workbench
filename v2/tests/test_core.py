@@ -114,6 +114,21 @@ class TestTiers(unittest.TestCase):
         self.assertEqual(mac["comfyui"]["default_tier"], "turbo")
         self.assertEqual(mac["ollama"]["model"], "huihui_ai/qwen3-vl-abliterated:8b-instruct-q8_0")
 
+    def test_storyboard_template_keeps_source_body_detail(self):
+        seen = []
+        orig = storyboard._ollama
+        storyboard._ollama = lambda p, system="", **k: seen.append(system) or '{"title": "t", "shots": []}'
+        try:
+            j = storyboard.generate("yanyu", "rent-500", "98", "他托住她的臀部。")
+            for _ in range(100):
+                if jobs.get(j["id"])["status"] != "running":
+                    break
+                import time; time.sleep(0.02)
+        finally:
+            storyboard._ollama = orig
+        self.assertNotIn("不入画", seen[0])
+        self.assertIn("照原文", seen[0])
+
     def test_resolve_order(self):
         w = library.get_work("yanyu")
         e = storyboard.get("yanyu", "rent-500", "07") or storyboard.create("yanyu", "rent-500", "07", "t")
