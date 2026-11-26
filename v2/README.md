@@ -21,7 +21,7 @@
 - **出图档位**：
   - full：慢，质量高，负面词生效。
   - lora8：8 步快档。
-  - turbo：清晰，8 步，只用于非敏感内容。
+  - turbo：清晰，8 步，Mac 上的默认档（实测去审核场景也能出）。
 
   篇章可以设默认档位，每一话可以单独覆盖，出图时还能临时换。
 - **孩子同框红线**：诗诗在画面里时，所有人只能穿日常服装。工作台会直接拦截，不能提交。
@@ -71,9 +71,9 @@ Mac 的默认值已经按实测填好，一般不用改。需要核对的有：
   - 启动命令：`/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 main.py --listen 127.0.0.1 --port 8188`
   - 工作目录：`~/ComfyUI`
   - 输出目录：`~/ComfyUI/output`
-  - 档位表：full / lora8 / turbo 三档，分别对应 `workflows/mac/` 下的三个模板，默认用 lora8。点「检测」可以确认每个模板支持哪些功能（参考图、负面词、种子）。
+  - 档位表：full / lora8 / turbo 三档，分别对应 `workflows/mac/` 下的三个模板，默认用 turbo。点「检测」可以确认每个模板支持哪些功能（参考图、负面词、种子）。
 - **分镜模型（Ollama）**
-  - 模型名：`qwen3:8b`。第一次使用时点「下载模型」，大约 5 GB。
+  - 模型名：`huihui_ai/qwen3-vl-abliterated:8b-instruct-q8_0`（去限制版，约 10 GB，本机已下载）。
   - 启动方式：打开 Ollama.app。停止方式：先卸载模型，再退出 App。
 - **GitHub 同步**：分支留空，表示用当前分支（现在是 `v2-workbench`）。
 

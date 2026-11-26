@@ -109,6 +109,11 @@ class TestTiers(unittest.TestCase):
         p, cap = comfy.build(store.read_json(store.path("workflows/mac/qwen21-turbo.json")), "P", "N", 768, 1344, "x", 7, [])
         self.assertEqual(p[cap["seed"][0]]["inputs"]["noise_seed"], 7)
 
+    def test_mac_defaults_turbo_and_local_storyboard_model(self):
+        mac = store.read_json(store.path("config.example.json"))["mac"]
+        self.assertEqual(mac["comfyui"]["default_tier"], "turbo")
+        self.assertEqual(mac["ollama"]["model"], "huihui_ai/qwen3-vl-abliterated:8b-instruct-q8_0")
+
     def test_resolve_order(self):
         w = library.get_work("yanyu")
         e = storyboard.get("yanyu", "rent-500", "07") or storyboard.create("yanyu", "rent-500", "07", "t")

@@ -23,15 +23,15 @@
      "workflow": "workflows/mac/qwen21-8step.json"
     },
     "turbo": {
-     "label": "turbo（清晰、8 步、非敏感内容）",
+     "label": "turbo（清晰、8 步，默认）",
      "workflow": "workflows/mac/qwen21-turbo.json"
     }
    },
-   "default_tier": "lora8"
+   "default_tier": "turbo"
   },
   "ollama": {
    "url": "http://127.0.0.1:11434",
-   "model": "qwen3:8b",
+   "model": "huihui_ai/qwen3-vl-abliterated:8b-instruct-q8_0",
    "start_mode": "app",
    "start_cmd": "open -a Ollama",
    "warm": true,
