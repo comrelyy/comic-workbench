@@ -75,7 +75,7 @@ Mac 的默认值已经按实测填好，一般不用改。需要核对的有：
 - **分镜模型（Ollama）**
   - 模型名：`qwen3:8b`。第一次使用时点「下载模型」，大约 5 GB。
   - 启动方式：打开 Ollama.app。停止方式：先卸载模型，再退出 App。
-- **GitHub 同步**：分支留空，表示用当前分支（现在是 `v2-workbench`）。
+- **GitHub 同步**：分支留空，表示用当前分支（`master`）。
 
 点「保存」后，设置写进 `v2/config.local.json`。这个文件不进仓库，所以两台电脑可以各写各的。
 
@@ -109,10 +109,7 @@ Mac 的默认值已经按实测填好，一般不用改。需要核对的有：
 cd /d D:\AI
 git clone https://github.com/comrelyy/comic-workbench.git
 cd comic-workbench
-git checkout v2-workbench
 ```
-
-（`v2-workbench` 合入 master 以后，就不需要 `git checkout` 这一行了。）
 
 ### 4. 启动
 
@@ -148,7 +145,7 @@ python server.py
 - **分镜模型（Ollama）**
   - 启动方式：`ollama serve`。
   - 模型名：先在命令提示符里运行 `ollama list` 看实际名字，再照抄进来。示例配置里写的 `qwen3-8b` 是旧工作台的写法，不一定对；Ollama 官方的名字是 `qwen3:8b`。
-- **GitHub 同步**：分支留空（用当前分支 `v2-workbench`）。
+- **GitHub 同步**：分支留空（用当前分支 `master`）。
 - **文件库目录**：「浏览本机目录」能看到的地方，按你的实际情况填，比如 `D:\AI`、`D:\game\comic`。
 
 ### 7. 旧工作台的任务记录（可选，只做一次）
