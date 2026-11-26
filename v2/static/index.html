@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 工作台</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .empty{padding:30px;text-align:center;color:var(--muted);font-size:13px}
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid #e0cfb8;border-top-color:var(--accent);border-radius:50%;animation:rot .8s linear infinite;vertical-align:-2px}
+  @keyframes rot{to{transform:rotate(360deg)}}
+  .outgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:60vh;overflow:auto}
+  .outgrid div{font-size:10px;color:var(--muted);text-align:center;cursor:pointer;word-break:break-all}
+  .outgrid img{width:100%;height:150px;object-fit:cover;object-position:50% 12%;border-radius:6px;border:2px solid transparent}
+  .outgrid div:hover img{border-color:var(--accent)}
+  .reflist{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .reflist .r{width:70px;font-size:10px;text-align:center;color:var(--muted)}
+  .reflist .r img{width:70px;height:96px;object-fit:cover;object-position:50% 12%;border-radius:6px;border:2px solid transparent}
+  .reflist .r.m img{border-color:var(--accent)}
+  .ocard{font-size:12px}
+  td input[type=checkbox]{margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI 工作台 <span class="ctx">作品 <select id="workSel"></select> 篇章 <select id="chapSel"></select></span></h1>
+  <div class="svcs">
+    <div class="svc" id="svc-comfy"></div>
+    <div class="svc" id="svc-ollama"></div>
+    <span class="machine">本机 <b id="machineName"></b></span> <span class="badge k" id="memPill"></span>
+    <button class="alt" id="syncBtn">⇅ 同步 <span class="badge k" id="syncBadge">…</span></button>
+  </div>
+</header>
+<nav>
+  <button class="active" data-tab="gen">出图</button>
+  <button data-tab="story">分镜</button>
+  <button data-tab="library">角色库</button>
+  <button data-tab="tasks">任务 <span class="cnt" id="taskCnt">0</span></button>
+  <button data-tab="files">文件库</button>
+  <button class="help" id="helpBtn">？ 使用说明</button>
+  <button data-tab="settings" style="font-size:13px">⚙ 本机设置</button>
+</nav>
+
+<div class="wrap">
+
+<!-- ================= 出图 ================= -->
+<div class="tab active" id="tab-gen">
+  <div class="seg" data-seg="gen"><button class="on" data-sub="role">角色出图</button><button data-sub="free">自由提示词</button><button data-sub="batch">批量</button></div>
+  <div class="sub on" id="gen-role">
+    <div class="split">
+      <div>
+        <div class="card">
+          <h2>1 · 谁在画面里 <span class="badge">可多人同框</span> <span id="fromShot"></span></h2>
+          <div id="castList"></div>
+          <button class="alt" id="addCast">＋ 添加角色</button>
+          <div class="hint">每人选一套服装。参考图默认只用这个角色的<b>脸部截图</b>：整张图当参考，模型会照搬那张图的衣服、姿势和背景（2026-11-26 实测）。</div>
+        </div>
+        <div class="card">
+          <h2>2 · 画面</h2>
+          <label>画面描述（中文）</label>
+          <textarea id="compZh" style="min-height:60px" placeholder="例如：黄昏的客厅，许蓉蜷在沙发上抬头看，李伟杰在楼梯口被吓了一跳。平视全景。"></textarea>
+          <div class="row" style="margin:6px 0 10px;gap:8px;align-items:center"><button class="alt sm" id="trBtn">↓ 译成英文构图</button><span class="hint" style="margin:0">用分镜模型翻译，译完可以再手改</span></div>
+          <label>英文构图（实际拼进提示词的是这一段）</label>
+          <textarea id="comp"></textarea>
+          <div class="row" style="margin-top:10px">
+            <div class="field" style="flex-basis:100%"><label>姿势 / 场景参考图（可选，只参考姿势和场景，不参考脸和衣服）</label><input type="file" id="poseFile" accept="image/*" style="font-size:12px"></div>
+            <div class="field sm"><label>宽 × 高</label><select id="size"><option value="">作品默认</option><option>768x1344</option><option>1024x1024</option><option>1344x768</option><option>896x1152</option></select></div>
+            <div class="field sm"><label>第几话 <span class="hint" style="margin:0">跟随分镜</span></label><input type="text" id="ep"></div>
+            <div class="field sm"><label>第几镜</label><input type="text" id="shotNo"></div>
+            <div class="field sm"><label>一次出几张</label><select id="nimg"><option>1</option><option selected>2</option><option>4</option></select></div>
+            <div class="field" style="min-width:220px"><label>出图档位</label><select id="tierSel"></select></div>
+            <div class="field sm"><label>种子 <span class="hint" style="margin:0">空 = 随机</span></label><input type="text" id="seedIn" inputmode="numeric"></div>
+            <div style="flex-basis:100%" id="seedHint"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sticky">
+        <div class="card">
+          <h2>预览 <span class="badge b" id="wfBadge"></span></h2>
+          <div id="checks"></div>
+          <h3>参考图（按 image 编号）</h3>
+          <div class="refs" id="refThumbs"></div>
+          <h3>最终提示词</h3>
+          <div class="promptbox" id="promptOut"></div>
+          <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">负面词</summary><div class="promptbox" id="negOut" style="margin-top:6px"></div></details>
+          <div class="row" style="margin-top:14px;justify-content:flex-end;align-items:center"><button class="act" id="submitBtn">提交出图</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="sub" id="gen-free">
+    <div class="split">
+      <div class="card">
+        <h2>自由提示词 <span class="hint" style="margin:0">不选角色，直接写；适合空镜、道具、背景</span></h2>
+        <label>画面描述</label>
+        <textarea id="freeText" style="min-height:120px"></textarea>
+        <div class="row" style="margin-top:10px">
+          <div class="field"><label>画风</label><select id="freeStyle"></select></div>
+          <div class="field sm"><label>宽 × 高</label><select id="freeSize"><option value="">作品默认</option><option>768x1344</option><option>1024x1024</option><option>1344x768</option></select></div>
+          <div class="field sm"><label>一次出几张</label><select id="freeN"><option>1</option><option selected>2</option><option>4</option></select></div>
+          <div class="field" style="min-width:220px"><label>出图档位</label><select id="freeTier"></select></div>
+        </div>
+        <label style="margin-top:10px">负面词（留空用画风默认）</label>
+        <textarea id="freeNeg" style="min-height:60px"></textarea>
+        <div class="hint">检测到你已经写了画风行，就不会再重复包一层。</div>
+      </div>
+      <div class="card sticky">
+        <h2>预览</h2>
+        <div id="freeChecks"></div>
+        <div class="promptbox" id="freeOut"></div>
+        <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="act" id="freeGo">提交出图</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="sub" id="gen-batch">
+    <div class="split">
+      <div class="card">
+        <h2>批量出图</h2>
+        <div class="row" style="margin-bottom:10px"><button class="alt" id="batchFromEp">从当前话的分镜导入</button></div>
+        <label>每行一张。行首写 <code>@角色#服装</code> 就按角色出图（自动带身份段和参考图），不写就是自由提示词</label>
+        <textarea id="batchText" class="blines" placeholder="@许蓉#home @李伟杰 | Wide shot of a cozy living room…&#10;An empty apartment staircase at morning."></textarea>
+        <div class="row" style="margin-top:10px">
+          <div class="field sm"><label>每行出几张</label><select id="batchN"><option>1</option><option selected>2</option></select></div>
+          <div class="field sm"><label>第几话</label><input type="text" id="batchEp"></div>
+          <div class="field" style="min-width:220px"><label>出图档位</label><select id="batchTier"></select></div>
+        </div>
+      </div>
+      <div class="card sticky">
+        <h2>解析结果 <span class="badge" id="batchSum"></span></h2>
+        <div class="bprev" id="batchPrev"></div>
+        <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="act" id="batchGo">全部排队</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 分镜 ================= -->
+<div class="tab" id="tab-story">
+  <div class="split" style="grid-template-columns:300px minmax(0,1fr)">
+    <div>
+      <div class="card">
+        <h2>这个篇章的分镜</h2>
+        <div id="epList"></div>
+        <div class="row" style="margin-top:10px;gap:6px"><button class="alt sm" id="newEpBtn">＋ 新建一话（空白）</button></div>
+      </div>
+      <div class="card">
+        <h2>小说 → 分镜</h2>
+        <label>原文来源</label>
+        <select id="storySrc"></select>
+        <label style="margin-top:10px">原文（选了文件就不用粘贴）</label>
+        <textarea id="storyText" style="min-height:120px"></textarea>
+        <div class="row" style="margin-top:8px"><div class="field sm"><label>生成到第几话</label><input type="text" id="storyNo"></div>
+          <div class="field"><label>分镜模板</label><select id="storyTpl"></select></div></div>
+        <div class="hint">会按角色库里的称呼识别出场角色，每镜生成中文画面、中文构图和英文构图。</div>
+        <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="act" id="storyBtn">生成分镜</button></div>
+      </div>
+    </div>
+    <div class="card" id="epCard">
+      <div class="empty">左边选一话，或者新建 / 生成一话</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 角色库 ================= -->
+<div class="tab" id="tab-library">
+  <div id="libMain">
+    <div class="card" style="padding:14px 20px">
+      <div class="row" style="align-items:center;justify-content:space-between">
+        <div id="libHead"></div>
+        <div class="row" style="gap:6px"><button class="alt" id="newWorkBtn">＋ 新建作品</button><button class="alt" id="workSetBtn">作品设置</button><button class="alt" id="importBtn">从文档导入…</button></div>
+      </div>
+    </div>
+    <div class="lib"><div class="clist" id="charList"></div><div id="charDetail"></div></div>
+  </div>
+  <div id="libCard" style="display:none">
+    <div class="crumb"><a id="cardBack">← 角色库</a> / <span id="cardCrumb"></span></div>
+    <div class="card">
+      <div class="row">
+        <div class="field sm" style="flex-basis:160px"><label>角色</label><select id="cardChar"></select></div>
+        <div class="field"><label>服装</label><select id="cardOutfit"></select></div>
+        <div class="field sm" style="flex-basis:200px"><label>出图档位</label><select id="cardTier"></select></div>
+        <button class="act" id="cardKey">先出关键 2 格</button>
+        <button class="alt" id="cardGen">补齐其余格</button>
+        <button class="alt" id="cardLayout">拼版导出</button>
+      </div>
+      <div class="row" style="align-items:center;margin-top:12px"><div style="flex:1"><div class="prog"><i id="cardBar"></i></div></div><span class="hint" style="margin:0" id="cardProg"></span></div>
+      <div class="hint" id="cardMother"></div>
+      <div class="hint">★ 关键格（半身大像、全身正面）出完就能当出图参考图用，其余格可以以后再补。点任意格可重出或换图。</div>
+    </div>
+    <div class="sheet" id="sheet"></div>
+  </div>
+</div>
+
+<!-- ================= 任务 ================= -->
+<div class="tab" id="tab-tasks">
+  <div class="card">
+    <div class="row" style="align-items:center;gap:8px">
+      <span class="chip sel" data-tf="all">全部</span><span class="chip" data-tf="active">进行中 / 排队</span><span class="chip" data-tf="done">完成</span><span class="chip" data-tf="bad">失败 / 丢失 / 取消</span>
+      <span style="margin-left:auto" class="hint" id="taskBasis"></span>
+    </div>
+    <div class="row" style="margin-top:10px;gap:6px">
+      <button class="alt sm" id="pauseBtn">暂停队列</button><button class="alt sm" id="clearBtn">清空排队</button><button class="alt sm" id="retryAllBtn">重试全部失败</button>
+      <span class="hint" style="margin:0 0 0 auto">工作台自己排队，一次只交 1 张给 ComfyUI，取消和调整顺序随时生效</span>
+    </div>
+    <table class="tk" style="margin-top:12px"><thead><tr><th></th><th>任务</th><th>内容</th><th>机器</th><th>状态</th><th>时间</th><th></th></tr></thead><tbody id="taskBody"></tbody></table>
+  </div>
+</div>
+
+<!-- ================= 文件库 ================= -->
+<div class="tab" id="tab-files">
+  <div class="seg" data-seg="files"><button class="on" data-sub="imgs">图片 · 选图</button><button data-sub="picks">选用图（按话 / 镜）</button><button data-sub="text">文本文件</button><button data-sub="outs">ComfyUI 输出目录</button></div>
+  <div class="sub on" id="files-imgs">
+    <div class="card" style="padding:14px 20px">
+      <div class="row" style="align-items:center;gap:8px">
+        <span class="chip sel" data-gf="">全部</span><span class="chip" data-gf="none">未处理</span><span class="chip" data-gf="pick">已选用</span><span class="chip" data-gf="rej">已淘汰</span>
+        <select style="width:auto;padding:4px 8px;font-size:13px" id="gChar"></select>
+        <select style="width:auto;padding:4px 8px;font-size:13px" id="gChap"></select>
+        <select style="width:auto;padding:4px 8px;font-size:13px" id="gMachine"><option value="">两台机器</option></select>
+        <span class="hint" style="margin:0 0 0 auto">鼠标移到图上可快速 ✓ 选用 / ✕ 淘汰</span>
+      </div>
+    </div>
+    <div class="gal" id="gal"></div>
+  </div>
+  <div class="sub" id="files-picks"><div class="card"><h2>选用图 <span class="hint" style="margin:0">会进仓库并同步到另一台电脑，也是以后拼页的素材</span></h2><div id="pickTree"></div></div></div>
+  <div class="sub" id="files-text">
+    <div class="files">
+      <div class="card" style="padding:12px">
+        <div class="row" style="gap:6px;margin-bottom:6px"><button class="alt sm" id="upBtn">上传到当前篇章</button><button class="alt sm" id="browseBtn">浏览本机目录…</button><input type="file" id="upFile" style="display:none" multiple></div>
+        <div id="fileList"></div>
+      </div>
+      <div class="card"><h2 id="fName"></h2><div class="row" style="gap:6px;margin-bottom:10px" id="fActs"></div><div class="promptbox" id="fBody" style="max-height:520px"></div></div>
+    </div>
+  </div>
+  <div class="sub" id="files-outs">
+    <div class="card"><div class="row" style="align-items:center"><div class="field"><input type="text" id="outQ" placeholder="按文件名筛选，例如 xr40"></div><span class="hint" id="outDir"></span></div>
+      <div class="hint">这里是 ComfyUI 输出目录里的全部图（包括不是工作台出的）。点图可以设为某个角色的母图 / 脸部参考图。</div></div>
+    <div class="outgrid" id="outGrid" style="max-height:none"></div>
+  </div>
+</div>
+
+<!-- ================= 本机设置 ================= -->
+<div class="tab" id="tab-settings">
+  <div class="set">
+    <div class="setnav">
+      <a data-go="s-machine">本机</a><a data-go="s-comfy">ComfyUI</a><a data-go="s-ollama">分镜模型</a><a data-go="s-sync">GitHub 同步</a><a data-go="s-dirs">文件库目录</a><a data-go="s-notify">完成提醒</a>
+      <a id="wizLink" style="color:var(--accent)">首次使用向导…</a>
+      <div class="hint" style="padding:8px 12px">这些设置只保存在这台电脑的 <code>config.local.json</code>，不会同步到另一台电脑。</div>
+    </div>
+    <div id="setForm"></div>
+  </div>
+</div>
+
+</div>
+
+<div class="cmp" id="cmp">
+  <div class="cmpbar"><b id="cmpTitle"></b><span id="cmpSub"></span>
+    <span class="keys"><kbd>←</kbd><kbd>→</kbd> 切换　<kbd>1</kbd> 选用　<kbd>X</kbd> 淘汰　<kbd>E</kbd> 基于这张改　<kbd>Esc</kbd> 关闭</span>
+    <button class="alt sm" id="cmpClose">关闭</button></div>
+  <div class="cmpimgs" id="cmpImgs"></div>
+</div>
+<div class="cmp" id="lb">
+  <div class="cmpbar"><b id="lbTitle"></b><span id="lbSub"></span><span class="keys"><kbd>←</kbd><kbd>→</kbd> 上一张 / 下一张　<kbd>Esc</kbd> 关闭</span><button class="alt sm" id="lbClose">关闭</button></div>
+  <div class="lbmain"><button class="lbnav" id="lbPrev">‹</button><img id="lbImg"><button class="lbnav" id="lbNext">›</button></div>
+  <div class="lbacts" id="lbActs"></div>
+</div>
+<div class="modal" id="modal"><div class="dlg" id="dlg"></div></div>
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

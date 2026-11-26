@@ -1,0 +1,16 @@
+{
+ "id": "simple-8",
+ "name": "简版形象卡（8 格）",
+ "background": "solid soft warm-gray seamless studio background, even soft studio lighting",
+ "key_panels": ["bust", "front"],
+ "panels": [
+  {"id": "front",   "label": "全身正面", "w": 768,  "h": 1344, "view": "full-body standing, facing the camera directly, arms relaxed at her sides, feet together"},
+  {"id": "side",    "label": "全身侧面", "w": 768,  "h": 1344, "view": "full-body standing, strict side profile view facing left, arms relaxed"},
+  {"id": "back",    "label": "全身背面", "w": 768,  "h": 1344, "view": "full-body standing, seen directly from behind, back of her head and hair visible, face not visible"},
+  {"id": "tq",      "label": "全身 3/4", "w": 768,  "h": 1344, "view": "full-body standing, front three-quarter view, one hand lightly at her waist"},
+  {"id": "bust",    "label": "半身大像", "w": 896,  "h": 1152, "view": "upper-body portrait from the waist up, facing the camera, a gentle confident smile"},
+  {"id": "smile",   "label": "微笑",     "w": 1024, "h": 1024, "view": "head-and-shoulders portrait facing the camera, a sweet gentle smile", "drop_expression": true},
+  {"id": "profile", "label": "侧脸",     "w": 1024, "h": 1024, "view": "head-and-shoulders portrait, strict side profile facing left"},
+  {"id": "detail",  "label": "服装细节", "w": 1024, "h": 1024, "view": "close-up of the outfit's neckline, fabric texture and accessories, face cropped out above the chin"}
+ ]
+}

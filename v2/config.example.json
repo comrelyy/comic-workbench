@@ -1,0 +1,105 @@
+{
+ "_说明": "复制成 config.local.json 再改；config.local.json 不进仓库。也可以直接在工作台「⚙ 本机设置」里改。",
+ "mac": {
+  "machine": "mac",
+  "port": 8899,
+  "comfyui": {
+   "url": "http://127.0.0.1:8188",
+   "start_cmd": "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 main.py --listen 127.0.0.1 --port 8188",
+   "cwd": "~/ComfyUI",
+   "env": "PYTORCH_ENABLE_MPS_FALLBACK=1",
+   "stop_mode": "kill",
+   "stop_cmd": "",
+   "allow_stop_external": false,
+   "start_timeout": 120,
+   "output_dir": "~/ComfyUI/output",
+   "tiers": {
+    "full": {
+     "label": "full（慢、质量高）",
+     "workflow": "workflows/mac/qwen21-full.json"
+    },
+    "lora8": {
+     "label": "lora8（8 步快档）",
+     "workflow": "workflows/mac/qwen21-8step.json"
+    },
+    "turbo": {
+     "label": "turbo（清晰、8 步、非敏感内容）",
+     "workflow": "workflows/mac/qwen21-turbo.json"
+    }
+   },
+   "default_tier": "lora8"
+  },
+  "ollama": {
+   "url": "http://127.0.0.1:11434",
+   "model": "qwen3:8b",
+   "start_mode": "app",
+   "start_cmd": "open -a Ollama",
+   "warm": true,
+   "keep_alive_min": 30,
+   "stop_mode": "quit_app",
+   "stop_cmd": "osascript -e 'quit app \"Ollama\"'",
+   "start_timeout": 60
+  },
+  "sync": {
+   "remote": "",
+   "branch": "main"
+  },
+  "browse_dirs": [
+   "~/Documents/comic",
+   "~/ComfyUI/output"
+  ],
+  "notify": {
+   "system": true,
+   "sound": true,
+   "only_hidden": true,
+   "batch_only": false
+  }
+ },
+ "win": {
+  "machine": "win",
+  "port": 8899,
+  "comfyui": {
+   "url": "http://127.0.0.1:8188",
+   "start_cmd": "python_embeded\\python.exe -s ComfyUI\\main.py --windows-standalone-build",
+   "cwd": "D:\\AI\\ComfyUI\\ComfyUI_windows_portable",
+   "env": "",
+   "stop_mode": "kill",
+   "stop_cmd": "",
+   "allow_stop_external": false,
+   "start_timeout": 180,
+   "output_dir": "D:\\AI\\ComfyUI\\ComfyUI_windows_portable\\ComfyUI\\output",
+   "tiers": {
+    "turbo": {
+     "label": "turbo（Windows 旧工作流）",
+     "workflow": "workflows/win/qwen21-turbo.json"
+    }
+   },
+   "default_tier": "turbo"
+  },
+  "ollama": {
+   "url": "http://127.0.0.1:11434",
+   "model": "qwen3-8b",
+   "start_mode": "serve",
+   "start_cmd": "ollama serve",
+   "warm": true,
+   "keep_alive_min": 30,
+   "stop_mode": "kill",
+   "stop_cmd": "",
+   "start_timeout": 60
+  },
+  "sync": {
+   "remote": "",
+   "branch": "main"
+  },
+  "browse_dirs": [
+   "D:\\AI",
+   "D:\\game\\comic"
+  ],
+  "notify": {
+   "system": true,
+   "sound": true,
+   "only_hidden": true,
+   "batch_only": false
+  }
+ }
+}
