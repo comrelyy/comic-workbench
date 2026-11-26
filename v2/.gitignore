@@ -1,0 +1,8 @@
+config.local.json
+local/
+__pycache__/
+*.pyc
+.DS_Store
+prototype/
+uploads/
+legacy/

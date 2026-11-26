@@ -1,0 +1,44 @@
+{
+ "picturebook": {
+  "name": "儿童绘本（水彩）",
+  "head": "children's picture book illustration, warm watercolor and gouache painting, soft pastel colors, gentle rounded characters, expressive friendly faces, simple clean composition, ",
+  "tail": ", soft warm diffused light, cozy storybook atmosphere, high quality children's book illustration, square composition, clean empty space at top for text",
+  "negative": ""
+ },
+ "manhua": {
+  "name": "韩漫条漫",
+  "head": "korean webtoon illustration, clean digital painting, soft cel shading, bright and clear colors, crisp sharp linework, highly detailed delicate faces, ",
+  "tail": ", sharp focus throughout, high quality manhwa art, vertical composition, empty clean space at top and bottom of frame for text overlay",
+  "negative": ""
+ },
+ "anime": {
+  "name": "日系动漫",
+  "head": "japanese anime illustration, clean cel shading, vibrant colors, expressive large eyes, detailed characters, dynamic composition, ",
+  "tail": ", crisp clean linework, high quality anime art, cinematic lighting, vertical composition, clean space for text overlay",
+  "negative": ""
+ },
+ "guofeng": {
+  "name": "国风水墨",
+  "head": "chinese traditional ink wash painting, elegant oriental illustration, delicate brushwork, subtle watercolor, traditional aesthetic, ",
+  "tail": ", poetic atmosphere, high quality chinese art, square composition, clean empty space at top for text",
+  "negative": ""
+ },
+ "realistic": {
+  "name": "写实厚涂",
+  "head": "realistic digital painting, cinematic lighting, highly detailed, natural proportions, lifelike textures, ",
+  "tail": ", sharp focus, professional illustration, vertical composition, clean space for text overlay",
+  "negative": ""
+ },
+ "cyberpunk": {
+  "name": "赛博朋克",
+  "head": "cyberpunk illustration, neon lights, futuristic city, dramatic lighting, high contrast, ",
+  "tail": ", sharp details, cinematic sci-fi art, vertical composition, clean space for text overlay",
+  "negative": ""
+ },
+ "emotional": {
+  "name": "抖音式 2.5D 情感漫画（旧版画风行）",
+  "head": "Semi-realistic 2.5D digital illustration, Chinese AI romance comic style, realistic facial proportions with slightly enlarged bright expressive eyes, smooth airbrushed glowing skin with rosy cheeks, soft painterly CG rendering without outlines, glossy flowing hair highlights, warm cinematic lighting with soft golden glow and gentle rim light, shallow depth of field with softly blurred photo-like backgrounds, clean rendering without grain. ",
+  "tail": ", vertical composition, clean space at bottom for text overlay",
+  "negative": ""
+ }
+}
